@@ -3,8 +3,11 @@ import { countNeedsInput, emptyFilter, fullDropIndex, needsInput, isFilterActive
 import {
   boardColumns,
   COLUMN_COLORS,
+  columnCounter,
+  isOverLimit,
   isProtectedColumn,
   MAX_COLUMN_TITLE,
+  parseWipLimit,
   type ColumnAction,
 } from '../shared/columns';
 import { OPEN_COLUMN, type ColumnDef, type ColumnId, type ProjectBoard, type Thread } from '../shared/types';
@@ -233,13 +236,23 @@ export class BoardView {
     if (this.renderSkipped) this.rerender();
   }
 
-  /** Swap `target` for a text input. Enter or blur commits, Esc cancels. */
-  private inlineInput(target: HTMLElement, value: string, placeholder: string, commit: (v: string) => void): void {
+  /**
+   * Swap `target` for a text input. Enter or blur commits, Esc cancels.
+   * With `allowEmpty`, clearing the value commits an empty string.
+   */
+  private inlineInput(
+    target: HTMLElement,
+    value: string,
+    placeholder: string,
+    commit: (v: string) => void,
+    opts: { allowEmpty?: boolean; maxLength?: number; numeric?: boolean } = {},
+  ): void {
     const input = document.createElement('input');
     input.className = 'col-input';
     input.value = value;
     input.placeholder = placeholder;
-    input.maxLength = MAX_COLUMN_TITLE;
+    input.maxLength = opts.maxLength ?? MAX_COLUMN_TITLE;
+    if (opts.numeric) input.inputMode = 'numeric';
     input.setAttribute('aria-label', placeholder);
     let done = false;
     const finish = (save: boolean) => {
@@ -248,7 +261,7 @@ export class BoardView {
       const v = input.value.trim();
       if (this.editing === cancel) this.editing = null;
       input.replaceWith(target);
-      if (save && v && v !== value) commit(v);
+      if (save && (v || opts.allowEmpty) && v !== value) commit(v);
       else if (this.renderSkipped && !this.editing) this.rerender();
     };
     const cancel = () => finish(false);
@@ -325,6 +338,18 @@ export class BoardView {
         );
       }),
       swatches,
+      item(def.wipLimit ? `WIP limit: ${def.wipLimit}…` : 'Set WIP limit…', () => {
+        this.inlineInput(
+          titleEl,
+          def.wipLimit ? String(def.wipLimit) : '',
+          'WIP limit (empty = none)',
+          (v) => {
+            const limit = parseWipLimit(v);
+            if (limit !== null) this.cb.onColumnAction({ type: 'wip', id: def.id, limit });
+          },
+          { allowEmpty: true, maxLength: 3, numeric: true },
+        );
+      }, false, 'Warn when this column holds more cards. Empty or 0 = no limit'),
       item('Move left', () => act({ type: 'move', id: def.id, index: index - 1 }), index === 0),
       item('Move right', () => act({ type: 'move', id: def.id, index: index + 1 }), index === count - 1),
       item(
@@ -367,7 +392,8 @@ export class BoardView {
   ): HTMLElement {
     const colId = def.id;
     const col = document.createElement('section');
-    col.className = 'column' + (def.color ? ' colored' : '');
+    const over = isOverLimit(def, all.length);
+    col.className = 'column' + (def.color ? ' colored' : '') + (over ? ' over-limit' : '');
     col.dataset.col = colId;
     if (def.color) col.style.setProperty('--col-color', def.color);
     const h = document.createElement('h2');
@@ -380,7 +406,15 @@ export class BoardView {
         this.cb.onColumnAction({ type: 'rename', id: colId, title }),
       ),
     );
-    h.children[1].textContent = filtering ? `${cards.length} / ${all.length}` : String(cards.length);
+    const counter = h.children[1] as HTMLElement;
+    counter.textContent = columnCounter(def, cards.length, all.length, filtering);
+    if (def.wipLimit) {
+      counter.title = over
+        ? `Over the WIP limit: ${all.length} cards, limit ${def.wipLimit}`
+        : `${all.length} of ${def.wipLimit} cards (WIP limit)`;
+    } else if (filtering) {
+      counter.title = `${cards.length} shown of ${all.length}`;
+    }
     const menuBtn = h.children[2] as HTMLButtonElement;
     menuBtn.title = `Column options: ${def.title}`;
     menuBtn.setAttribute('aria-label', menuBtn.title);

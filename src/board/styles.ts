@@ -4,14 +4,14 @@ export const CSS = /* css */ `
 .root {
   --bg: #f7f5f0; --panel: #efebe3; --card: #ffffff; --text: #1f1e1c; --muted: #6b6760;
   --border: #ddd8cc; --accent: #c96442; --accent-text: #fff; --drop: rgba(201,100,66,.14);
-  --attention-bg: #fff6f1;
+  --attention-bg: #fff6f1; --danger: #c0392b;
   font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
 }
 @media (prefers-color-scheme: dark) {
   .root {
     --bg: #1f1e1c; --panel: #2a2926; --card: #34332f; --text: #ecebe6; --muted: #a39e94;
-    --border: #45433e; --drop: rgba(217,119,87,.22); --attention-bg: #3b302a;
+    --border: #45433e; --drop: rgba(217,119,87,.22); --attention-bg: #3b302a; --danger: #e5604f;
   }
 }
 .launcher {
@@ -73,6 +73,11 @@ button.ghost:hover { background: var(--panel); }
   text-transform: uppercase; letter-spacing: .03em;
 }
 .column.colored h2 { color: var(--col-color); }
+.column.over-limit:not(.drop-target) { border-color: var(--danger); }
+.column.over-limit h2, .column.over-limit.colored h2 { color: var(--danger); }
+.column.over-limit .count {
+  background: var(--danger); color: #fff; border-radius: 999px; padding: 0 7px; font-weight: 700;
+}
 .col-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .col-menu-btn {
   background: transparent; border: 0; color: var(--muted); border-radius: 6px;

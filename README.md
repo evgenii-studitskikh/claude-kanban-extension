@@ -35,6 +35,10 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   title to rename it, and the **⋯** menu renames, recolors, moves a column left/right or deletes it. Deleting a
   column moves its cards to the bottom of **Open**. **Open** and **Resolved** can be renamed, recolored and moved
   but not deleted: new and reopened threads land in **Open**, and **Resolved** syncs with Claude.
+* **Set WIP limit…** in a column's **⋯** menu sets a work-in-progress limit (empty or 0 removes it). The counter
+  then shows `cards / limit`, and when the column holds more cards than its limit the column turns red. Cards can
+  still be dropped there. While a filter is on, the counter shows `shown · total / limit` and the limit is checked
+  against the total, not the shown cards.
 * Cards show a fragment of the thread's last message. It is fetched while the board is open, cached, and
   refetched only after new activity in the thread. Hover the text to see whether it is the first or the last message.
 * Navigating to another project switches the board without a page reload.
@@ -61,7 +65,7 @@ A new thread that is already working starts in **In progress** if that column st
 | `src/page/hook.ts` | Runs in the page's JS world: wraps `fetch`/`XHR`, forwards JSON containing threads and resolve-like requests, and replays requests. |
 | `src/shared/extract.ts` | Heuristics that find thread-like objects in any JSON; learning the resolve template. |
 | `src/shared/board-state.ts` | Card placement and card-order logic (unit tested). |
-| `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete (unit tested). |
+| `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, WIP limits (unit tested). |
 | `src/content/*` | Content script: per-project routing, DOM fallback, storage, sync. |
 | `src/board/*` | Board UI inside a Shadow DOM. `peek.ts` is the thread chat popup. |
 

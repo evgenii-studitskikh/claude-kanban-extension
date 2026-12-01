@@ -12,6 +12,35 @@ export const COLUMN_COLORS: readonly string[] = [
 ];
 
 export const MAX_COLUMN_TITLE = 40;
+export const MAX_WIP_LIMIT = 999;
+
+/**
+ * Parse the WIP limit typed in the column menu. Empty or 0 clears the limit
+ * (undefined); anything that is not a whole number in 1..MAX_WIP_LIMIT is null.
+ */
+export function parseWipLimit(input: string): number | undefined | null {
+  const v = input.trim();
+  if (!v) return undefined;
+  if (!/^\d+$/.test(v)) return null;
+  const n = Number(v);
+  if (n === 0) return undefined;
+  return n <= MAX_WIP_LIMIT ? n : null;
+}
+
+/** True when the column holds more cards than its WIP limit. `count` is the total, not the filtered count. */
+export function isOverLimit(column: ColumnDef, count: number): boolean {
+  return column.wipLimit !== undefined && column.wipLimit > 0 && count > column.wipLimit;
+}
+
+/**
+ * Text of a column's counter: `total`, `total / limit` with a WIP limit,
+ * and `shown / total` (or `shown · total / limit`) while a filter is on.
+ */
+export function columnCounter(column: ColumnDef, shown: number, total: number, filtering: boolean): string {
+  const limited = column.wipLimit ? `${total} / ${column.wipLimit}` : String(total);
+  if (!filtering) return limited;
+  return column.wipLimit ? `${shown} · ${limited}` : `${shown} / ${total}`;
+}
 
 /** The board's columns in display order (defaults for boards saved before custom columns). */
 export function boardColumns(board: ProjectBoard): ColumnDef[] {
@@ -42,6 +71,8 @@ export type ColumnAction =
   | { type: 'add'; title: string; color?: string }
   | { type: 'rename'; id: ColumnId; title: string }
   | { type: 'color'; id: ColumnId; color?: string }
+  /** Set the WIP limit; undefined or 0 removes it. */
+  | { type: 'wip'; id: ColumnId; limit?: number }
   /** Move a column to `index` in the display order. */
   | { type: 'move'; id: ColumnId; index: number }
   | { type: 'remove'; id: ColumnId };
@@ -91,6 +122,20 @@ export function applyColumnAction(board: ProjectBoard, a: ColumnAction): Project
           if (i !== idx) return c;
           const { color: _old, ...rest } = c;
           return a.color ? { ...rest, color: a.color } : rest;
+        }),
+      );
+    }
+    case 'wip': {
+      const raw = a.limit;
+      const valid = raw !== undefined && Number.isInteger(raw) && raw > 0 && raw <= MAX_WIP_LIMIT;
+      if (raw !== undefined && raw !== 0 && !valid) return board;
+      const limit = valid ? raw : undefined;
+      if (cols[idx].wipLimit === limit) return board;
+      return withCols(
+        cols.map((c, i) => {
+          if (i !== idx) return c;
+          const { wipLimit: _old, ...rest } = c;
+          return limit ? { ...rest, wipLimit: limit } : rest;
         }),
       );
     }
