@@ -14,6 +14,8 @@ export interface ColumnDef {
   title: string;
   /** CSS color (hex) of the column accent; undefined = no accent. */
   color?: string;
+  /** Work-in-progress limit: the column warns when it holds more cards. undefined = no limit. */
+  wipLimit?: number;
 }
 
 export const DEFAULT_COLUMNS: readonly ColumnDef[] = [
