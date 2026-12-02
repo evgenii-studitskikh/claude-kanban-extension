@@ -10,6 +10,7 @@ import {
   parseWipLimit,
   type ColumnAction,
 } from '../shared/columns';
+import { isTypingTarget, keyAction, moveTarget, nextFocus, type Direction } from '../shared/keyboard';
 import { OPEN_COLUMN, type ColumnDef, type ColumnId, type ProjectBoard, type Thread } from '../shared/types';
 import { ThreadPeek } from './peek';
 import { CSS } from './styles';
@@ -50,6 +51,10 @@ export class BoardView {
   private editing: (() => void) | null = null;
   /** A render was skipped while editing; catch up when editing ends. */
   private renderSkipped = false;
+  /** Shown card ids per column, from the last render (for keyboard navigation). */
+  private grid: { ids: ColumnId[]; visible: string[][]; full: string[][] } = { ids: [], visible: [], full: [] };
+  /** Card to focus after the next render (a keyboard move rebuilds the columns). */
+  private focusAfterRender: string | null = null;
 
   constructor(private cb: BoardCallbacks) {
     this.host = document.createElement('claude-kanban-root');
@@ -97,7 +102,9 @@ export class BoardView {
       if (e.altKey && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK') && !this.launcher.hidden) {
         e.preventDefault();
         this.isOpen ? this.close() : this.open();
+        return;
       }
+      this.onBoardKey(e);
     });
   }
 
@@ -121,6 +128,53 @@ export class BoardView {
       });
       this.chipsEl.append(chip);
     }
+  }
+
+  /** Arrow keys, Enter, Alt+arrows / [ ] and `/` while the board is open. */
+  private onBoardKey(e: KeyboardEvent): void {
+    if (!this.isOpen || this.peek.isOpen || this.editing || this.dragId || e.defaultPrevented) return;
+    const target = e.composedPath()[0];
+    if (isTypingTarget(target)) return;
+    const card = target instanceof HTMLElement && target.classList.contains('card') ? target : null;
+    const id = card?.dataset.id ?? null;
+    const action = keyAction(e, !!id);
+    if (!action) return;
+    if (action.type === 'search') {
+      e.preventDefault();
+      this.searchEl.focus();
+      this.searchEl.select();
+    } else if (action.type === 'focus') {
+      const next = nextFocus(this.grid.visible, id, action.dir);
+      e.preventDefault();
+      if (next) this.focusCard(next);
+    } else if (id && action.type === 'move') {
+      e.preventDefault();
+      this.moveWithKeyboard(id, action.dir);
+    } else if (id && action.type === 'open') {
+      e.preventDefault();
+      const t = this.last?.threads[id];
+      if (action.newTab) this.cb.onOpen(id, true);
+      else if (action.fullPage) this.cb.onOpen(id, false);
+      else if (t) this.openThread(t);
+    }
+  }
+
+  /** Same code path as a drop, so moving into Resolved still syncs. */
+  private moveWithKeyboard(id: string, dir: Direction): void {
+    const to = moveTarget(this.grid.visible, id, dir);
+    if (!to) return;
+    const index = fullDropIndex(this.grid.full[to.col], this.grid.visible[to.col], to.index, id);
+    this.focusAfterRender = id;
+    this.cb.onMove(id, this.grid.ids[to.col], index);
+    this.focusAfterRender = null;
+    this.focusCard(id);
+  }
+
+  private focusCard(id: string): void {
+    const el = this.columnsEl.querySelector<HTMLElement>(`.card[data-id="${CSS_escape(id)}"]`);
+    if (!el) return;
+    el.focus();
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   /** Esc inside a non-empty search box clears it instead of closing the board. */
@@ -201,17 +255,27 @@ export class BoardView {
       return;
     }
     this.renderSkipped = false;
+    const active = this.shadow.activeElement;
+    const focusId =
+      this.focusAfterRender ??
+      (active instanceof HTMLElement && active.classList.contains('card') ? active.dataset.id ?? null : null);
     const filtering = isFilterActive(this.filter);
     const cols = boardColumns(board);
+    const grid: typeof this.grid = { ids: [], visible: [], full: [] };
     this.columnsEl.style.gridTemplateColumns = `repeat(${cols.length}, minmax(240px, 1fr)) 150px`;
     this.columnsEl.replaceChildren(
       ...cols.map((def, i) => {
         const all = columnCards(board, def.id);
         const shown = filtering ? all.filter((t) => matchesFilter(t, this.filter)) : all;
+        grid.ids.push(def.id);
+        grid.full.push(all.map((t) => t.id));
+        grid.visible.push(shown.map((t) => t.id));
         return this.renderColumn(def, i, cols.length, shown, all, filtering);
       }),
       this.renderAddColumn(),
     );
+    this.grid = grid;
+    if (focusId) this.columnsEl.querySelector<HTMLElement>(`.card[data-id="${CSS_escape(focusId)}"]`)?.focus();
   }
 
   /* ---------------------------- column editing --------------------------- */
@@ -480,9 +544,6 @@ export class BoardView {
     };
     card.addEventListener('click', activate);
     card.addEventListener('auxclick', (e) => e.button === 1 && this.cb.onOpen(t.id, true));
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') activate(e);
-    });
     card.addEventListener('dragstart', (e) => {
       this.dragId = t.id;
       card.classList.add('dragging');
@@ -549,6 +610,10 @@ export class BoardView {
     this.placeholder.remove();
     this.shadow.querySelectorAll('.drop-target').forEach((c) => c.classList.remove('drop-target'));
   }
+}
+
+function CSS_escape(s: string): string {
+  return globalThis.CSS?.escape ? globalThis.CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
 }
 
 function formatDate(iso: string): string {
