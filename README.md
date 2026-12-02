@@ -31,6 +31,12 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
 * Threads waiting on you (native status **Needs input**) get an accent stripe and a highlighted status badge,
   and the **▦ Kanban** button shows how many there are, even while the board is closed.
 * Drag cards between and within columns; columns and order are saved per project.
+* Keyboard: with the board open, the arrow keys move focus between cards (Up/Down within a column, Left/Right
+  to the nearest card in the next non-empty column; the first press focuses the first card). `Enter` opens the
+  focused card in the chat popup, `Shift+Enter` opens the full page, `Ctrl/Cmd+Enter` a new tab.
+  `Alt+Left`/`Alt+Right` (or `[`/`]`) move the focused card to the previous/next column, and `Alt+Up`/`Alt+Down`
+  move it within its column. This is the same as a drag, so moving into **Resolved** syncs with Claude.
+  `/` focuses the search box. Shortcuts are ignored while you type in the search box or a column name field.
 * Columns are customizable per project: **+ Add column** adds one (before **Resolved**), double-click a column
   title to rename it, and the **⋯** menu renames, recolors, moves a column left/right or deletes it. Deleting a
   column moves its cards to the bottom of **Open**. **Open** and **Resolved** can be renamed, recolored and moved
@@ -66,6 +72,7 @@ A new thread that is already working starts in **In progress** if that column st
 | `src/shared/extract.ts` | Heuristics that find thread-like objects in any JSON; learning the resolve template. |
 | `src/shared/board-state.ts` | Card placement and card-order logic (unit tested). |
 | `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, WIP limits (unit tested). |
+| `src/shared/keyboard.ts` | Keyboard shortcuts: key mapping, next focus target, keyboard moves (unit tested). |
 | `src/content/*` | Content script: per-project routing, DOM fallback, storage, sync. |
 | `src/board/*` | Board UI inside a Shadow DOM. `peek.ts` is the thread chat popup. |
 

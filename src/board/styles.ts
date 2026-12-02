@@ -122,6 +122,8 @@ button.ghost:hover { background: var(--panel); }
   padding: 10px 12px; cursor: grab; user-select: none;
 }
 .card:hover { border-color: var(--accent); }
+.card:focus { outline: none; }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
 .card.needs-input { border-left: 4px solid var(--accent); padding-left: 9px; background: var(--attention-bg); }
 .card.dragging { opacity: .4; }
 .card.pending { opacity: .6; }
