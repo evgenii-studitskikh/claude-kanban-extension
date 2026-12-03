@@ -21,6 +21,10 @@ export interface BoardCallbacks {
   onColumnAction(action: ColumnAction): void;
   onOpen(threadId: string, newTab: boolean): void;
   onRefresh(): void;
+  /** Download the project's layout as a JSON file. */
+  onExport(): void;
+  /** The user picked a backup file to import (not applied yet). */
+  onImport(text: string): void;
   /** URL of a thread page, or null when not on a project. */
   threadHref(threadId: string): string | null;
 }
@@ -40,6 +44,9 @@ export class BoardView {
   private statusEl: HTMLElement;
   private toastEl: HTMLElement;
   private toastTimer?: number;
+  private confirmEl: HTMLElement;
+  private fileInput: HTMLInputElement;
+  private boardMenuBtn: HTMLButtonElement;
   private dragId: string | null = null;
   private pendingIds = new Set<string>();
   private last: ProjectBoard | null = null;
@@ -69,9 +76,16 @@ export class BoardView {
             <input class="search" type="search" placeholder="Search threads" aria-label="Search threads" />
             <div class="chips" role="group" aria-label="Filter by status"></div>
             <span class="status"></span>
+            <button class="ghost" data-act="board-menu" aria-haspopup="menu" aria-expanded="false" title="Export or import this board">Board ▾</button>
             <button class="ghost" data-act="refresh">Refresh</button>
             <button class="ghost" data-act="close" title="Esc">Close</button>
           </header>
+          <div class="confirm-bar" role="alertdialog" hidden>
+            <span class="confirm-text"></span>
+            <button class="primary" data-act="confirm-yes" type="button"></button>
+            <button class="ghost" data-act="confirm-no" type="button">Cancel</button>
+          </div>
+          <input class="file-input" type="file" accept=".json,application/json" hidden />
           <div class="columns"></div>
         </div>
         <div class="toast" hidden></div>
@@ -85,6 +99,10 @@ export class BoardView {
     this.toastEl = $('.toast');
     this.searchEl = $('.search');
     this.chipsEl = $('.chips');
+    this.confirmEl = $('.confirm-bar');
+    this.fileInput = $('.file-input');
+    this.boardMenuBtn = $('[data-act="board-menu"]');
+    this.buildBoardMenu();
     this.buildFilterUi();
     this.peek = new ThreadPeek(this.overlay, {
       onOpenPage: (id) => this.cb.onOpen(id, false),
@@ -95,7 +113,8 @@ export class BoardView {
     $('[data-act="close"]').addEventListener('click', () => this.close());
     $('[data-act="refresh"]').addEventListener('click', () => this.cb.onRefresh());
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.editing) this.stopEditing();
+      if (e.key === 'Escape' && this.confirmCancel) this.confirmCancel();
+      else if (e.key === 'Escape' && this.editing) this.stopEditing();
       else if (e.key === 'Escape' && this.peek.isOpen) this.peek.close();
       else if (e.key === 'Escape' && this.isOpen && this.clearSearchOnEscape(e)) return;
       else if (e.key === 'Escape' && this.isOpen) this.close();
@@ -105,6 +124,85 @@ export class BoardView {
         return;
       }
       this.onBoardKey(e);
+    });
+  }
+
+  private confirmCancel: (() => void) | null = null;
+
+  /**
+   * Ask for confirmation inside the board (no window.confirm, which would
+   * block claude.ai). A new question replaces the previous one.
+   */
+  confirm(text: string, yesLabel: string, onYes: () => void): void {
+    const $ = <T extends Element>(s: string) => this.confirmEl.querySelector(s) as T;
+    const yes = $<HTMLButtonElement>('[data-act="confirm-yes"]');
+    const no = $<HTMLButtonElement>('[data-act="confirm-no"]');
+    $<HTMLElement>('.confirm-text').textContent = text;
+    yes.textContent = yesLabel;
+    const close = () => {
+      this.confirmEl.hidden = true;
+      yes.onclick = no.onclick = null;
+      this.confirmCancel = null;
+    };
+    yes.onclick = () => {
+      close();
+      onYes();
+    };
+    no.onclick = close;
+    this.confirmCancel = close;
+    this.confirmEl.hidden = false;
+    yes.focus();
+  }
+
+  private buildBoardMenu(): void {
+    this.fileInput.addEventListener('change', async () => {
+      const file = this.fileInput.files?.[0];
+      this.fileInput.value = ''; // picking the same file again still fires "change"
+      if (!file) return;
+      try {
+        this.cb.onImport(await file.text());
+      } catch {
+        this.toast('Could not read the file.');
+      }
+    });
+    this.boardMenuBtn.addEventListener('click', () => {
+      if (this.editing && this.boardMenuBtn.getAttribute('aria-expanded') === 'true') {
+        this.stopEditing();
+        return;
+      }
+      const menu = document.createElement('div');
+      menu.className = 'col-menu board-menu';
+      menu.setAttribute('role', 'menu');
+      const item = (label: string, hint: string, onClick: () => void) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'menuitem');
+        b.textContent = label;
+        b.title = hint;
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.stopEditing();
+          onClick();
+        });
+        return b;
+      };
+      menu.append(
+        item('Export board', 'Download columns and card placement as a JSON file', () => this.cb.onExport()),
+        item('Import board…', 'Replace this board\'s layout with an exported file', () => this.fileInput.click()),
+      );
+      const btn = this.boardMenuBtn;
+      const onOutside = (e: MouseEvent) => {
+        if (!e.composedPath().includes(menu) && !e.composedPath().includes(btn)) this.stopEditing();
+      };
+      this.startEditing(() => {
+        menu.remove();
+        btn.setAttribute('aria-expanded', 'false');
+        this.shadow.removeEventListener('mousedown', onOutside as EventListener, true);
+      });
+      this.shadow.addEventListener('mousedown', onOutside as EventListener, true);
+      btn.setAttribute('aria-expanded', 'true');
+      menu.style.left = `${btn.offsetLeft}px`;
+      btn.after(menu);
     });
   }
 
@@ -224,6 +322,7 @@ export class BoardView {
 
   close(): void {
     if (this.overlay.hidden) return;
+    this.confirmCancel?.();
     this.peek.close();
     this.peek.reset(); // don't keep a second copy of claude.ai running in the background
     this.overlay.hidden = true;

@@ -1,6 +1,6 @@
 # Privacy Policy — Kanban for Claude Projects
 
-_Last updated: 2026-11-24_
+_Last updated: 2026-12-03_
 
 Kanban for Claude Projects ("the extension") is an unofficial, open-source Chrome extension that shows the
 threads of a claude.ai project as a Kanban board. It is not affiliated with or endorsed by Anthropic.
@@ -25,7 +25,9 @@ needed to build the board.
   such as `content-type`). `Authorization` headers, cookies, tokens and similar secrets are **never** stored.
 - Extension settings.
 
-This data never leaves your device. You can delete it at any time by removing the extension or clearing its
+This data never leaves your device. If you use **Export board**, the extension creates a JSON file with your
+board layout (columns, which column each thread id is in, card order) in your browser and saves it through your
+browser's normal download. The file is never uploaded anywhere; **Import board** only reads a file you pick. You can delete it at any time by removing the extension or clearing its
 storage from `chrome://extensions`.
 
 ## Network requests

@@ -35,6 +35,7 @@ import { applyColumnAction, effectiveColumn, type ColumnAction } from '../shared
 import { RESOLVED_COLUMN, type ColumnId, type ProjectBoard, type RequestTemplate, type ResolveTemplates, type Thread } from '../shared/types';
 import { onPageMessage, replay } from './bridge';
 import { findThreadLink, scanDom } from './dom-source';
+import { applyBackup, backupFileName, exportBoard, parseBackup, serializeBackup } from '../shared/backup';
 import { loadBoard, loadSettings, loadTemplates, saveBoard, saveTemplates, type Settings } from './storage';
 
 const TAG = '[Claude Kanban]';
@@ -256,6 +257,48 @@ function onColumnAction(action: ColumnAction): void {
   render();
 }
 
+/** Download the layout. The file is made in the browser and never uploaded. */
+function onExport(): void {
+  if (!projectId || !board) return;
+  const blob = new Blob([serializeBackup(exportBoard(projectId, board))], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = backupFileName(projectId);
+  a.style.display = 'none';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  view?.toast('Board exported.');
+}
+
+function onImport(text: string): void {
+  if (!projectId || !board) return;
+  const parsed = parseBackup(text);
+  if (!parsed.ok) {
+    view?.toast(`Import failed: ${parsed.error}`, 8000);
+    return;
+  }
+  const { backup } = parsed;
+  const pid = projectId;
+  const other = backup.projectId !== pid ? ' The file comes from another project, so mostly its columns will apply.' : '';
+  const n = backup.columns.length;
+  view?.confirm(
+    `Replace this board's columns and card placement with the file (${n} column${n === 1 ? '' : 's'})?${other}`,
+    'Replace',
+    () => {
+      if (projectId !== pid || !board) return;
+      const { board: next, summary } = applyBackup(board, backup);
+      board = next;
+      void persist();
+      render();
+      const skipped = summary.ignored ? `, ${summary.ignored} card(s) not in this project were skipped` : '';
+      view?.toast(`Board imported: ${summary.columns} columns, ${summary.placed} card(s) placed${skipped}.`, 6000);
+    },
+  );
+}
+
 function onOpen(id: string, newTab: boolean): void {
   if (!projectId) return;
   const href = threadUrl(projectId, id);
@@ -381,6 +424,8 @@ async function main(): Promise<void> {
     onColumnAction,
     onOpen,
     onRefresh: () => void refresh(),
+    onExport,
+    onImport,
     threadHref: (id) => (projectId ? threadUrl(projectId, id) : null),
   });
   view.attach();
