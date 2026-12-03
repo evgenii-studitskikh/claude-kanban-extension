@@ -45,6 +45,12 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   then shows `cards / limit`, and when the column holds more cards than its limit the column turns red. Cards can
   still be dropped there. While a filter is on, the counter shows `shown · total / limit` and the limit is checked
   against the total, not the shown cards.
+* **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits),
+  which column each thread is in and the card order. Thread titles, messages and learned resolve requests are not
+  included. **Board ▾ → Import board…** reads such a file and, after you confirm in the bar under the header,
+  replaces this project's layout with it. Cards for threads that are not in this project are skipped, cards in
+  columns the file doesn't define land in **Open**, and threads resolved in Claude stay in **Resolved**. Importing
+  never sends resolve requests to Claude. A file from another project is accepted too: mostly its columns apply.
 * Cards show a fragment of the thread's last message. It is fetched while the board is open, cached, and
   refetched only after new activity in the thread. Hover the text to see whether it is the first or the last message.
 * Navigating to another project switches the board without a page reload.
@@ -72,6 +78,7 @@ A new thread that is already working starts in **In progress** if that column st
 | `src/shared/extract.ts` | Heuristics that find thread-like objects in any JSON; learning the resolve template. |
 | `src/shared/board-state.ts` | Card placement and card-order logic (unit tested). |
 | `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, WIP limits (unit tested). |
+| `src/shared/backup.ts` | Board export/import: file format, validation, applying a backup (unit tested). |
 | `src/shared/keyboard.ts` | Keyboard shortcuts: key mapping, next focus target, keyboard moves (unit tested). |
 | `src/content/*` | Content script: per-project routing, DOM fallback, storage, sync. |
 | `src/board/*` | Board UI inside a Shadow DOM. `peek.ts` is the thread chat popup. |

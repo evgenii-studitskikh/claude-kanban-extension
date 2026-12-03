@@ -33,7 +33,7 @@ export const CSS = /* css */ `
 }
 .overlay[hidden] { display: none; }
 header {
-  display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 20px;
   border-bottom: 1px solid var(--border);
 }
 header h1 { font-size: 16px; margin: 0; font-weight: 600; }
@@ -97,6 +97,17 @@ button.ghost:hover { background: var(--panel); }
 }
 .col-menu > button:hover:not(:disabled) { background: var(--panel); }
 .col-menu > button:disabled { color: var(--muted); cursor: default; opacity: .6; }
+.board-menu { top: calc(100% - 6px); right: auto; }
+button.primary {
+  background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px;
+  padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.confirm-bar {
+  display: flex; align-items: center; gap: 10px; padding: 8px 20px;
+  background: var(--panel); border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.confirm-bar[hidden] { display: none; }
+.confirm-text { flex: 1; min-width: 0; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
 .swatch {
   width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer;
