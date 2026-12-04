@@ -1,4 +1,4 @@
-import type { Thread } from './types';
+import { HIDE_OLD_CHOICES, type HideOldDays, type Thread } from './types';
 
 /** Quick status filters shown in the board header, keyed by native section status. */
 export const STATUS_FILTERS: { id: string; label: string }[] = [
@@ -66,4 +66,50 @@ export function fullDropIndex(fullIds: string[], visibleIds: string[], visibleIn
   const lastVisible = visible[visible.length - 1];
   const j = lastVisible ? full.indexOf(lastVisible) : -1;
   return j === -1 ? full.length : j + 1;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Normalise a stored "hide older than" value: anything but a known choice is off. */
+export function hideOldDays(value: unknown): HideOldDays | undefined {
+  return HIDE_OLD_CHOICES.find((d) => d === value);
+}
+
+/**
+ * True when the card is older than the cutoff: its last activity is more than
+ * `days` days before `now`. Cards without a valid date are never old, and a
+ * card exactly at the cutoff is still shown.
+ */
+export function isOlderThan(t: Pick<Thread, 'updatedAt'>, days: number | undefined, now: number): boolean {
+  if (!days || !t.updatedAt) return false;
+  const ms = Date.parse(t.updatedAt);
+  if (Number.isNaN(ms)) return false;
+  return now - ms > days * DAY_MS;
+}
+
+export interface ColumnView {
+  /** Cards to render, in display order. */
+  shown: Thread[];
+  /** Cards that match the filter but are older than the cutoff (hidden unless revealed). */
+  old: number;
+  /** True when the counter should read `shown / total`. */
+  filtering: boolean;
+}
+
+/**
+ * Which cards of a column to render. The search/status filter applies first;
+ * then, when `hideOlderThan` is set, old cards are left out unless `revealOld`.
+ */
+export function columnView(
+  all: Thread[],
+  f: BoardFilter,
+  opts: { hideOlderThan?: number; revealOld?: boolean; now: number },
+): ColumnView {
+  const active = isFilterActive(f);
+  const matching = active ? all.filter((t) => matchesFilter(t, f)) : all;
+  if (!opts.hideOlderThan) return { shown: matching, old: 0, filtering: active };
+  const recent = matching.filter((t) => !isOlderThan(t, opts.hideOlderThan, opts.now));
+  const old = matching.length - recent.length;
+  if (opts.revealOld) return { shown: matching, old, filtering: active };
+  return { shown: recent, old, filtering: active || old > 0 };
 }

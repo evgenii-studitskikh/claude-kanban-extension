@@ -1,5 +1,5 @@
 import { columnCards, type ColumnSort } from '../shared/board-state';
-import { countNeedsInput, emptyFilter, fullDropIndex, needsInput, isFilterActive, matchesFilter, STATUS_FILTERS } from '../shared/filter';
+import { columnView, countNeedsInput, emptyFilter, fullDropIndex, hideOldDays, needsInput, STATUS_FILTERS } from '../shared/filter';
 import {
   boardColumns,
   COLUMN_COLORS,
@@ -13,7 +13,16 @@ import {
   type ColumnAction,
 } from '../shared/columns';
 import { isTypingTarget, keyAction, moveTarget, nextFocus, type Direction } from '../shared/keyboard';
-import { OPEN_COLUMN, type ColumnDef, type ColumnId, type ProjectBoard, type Thread } from '../shared/types';
+import {
+  HIDE_OLD_CHOICES,
+  OPEN_COLUMN,
+  RESOLVED_COLUMN,
+  type ColumnDef,
+  type ColumnId,
+  type HideOldDays,
+  type ProjectBoard,
+  type Thread,
+} from '../shared/types';
 import { ThreadPeek } from './peek';
 import { CSS } from './styles';
 
@@ -25,6 +34,8 @@ export interface BoardCallbacks {
   onSortColumn(columnId: ColumnId, by: ColumnSort): void;
   onOpen(threadId: string, newTab: boolean): void;
   onRefresh(): void;
+  /** Change the "Hide resolved older than…" setting (undefined = off). */
+  onHideOld(days: HideOldDays | undefined): void;
   /** Download the project's layout as a JSON file. */
   onExport(): void;
   /** The user picked a backup file to import (not applied yet). */
@@ -71,6 +82,8 @@ export class BoardView {
   };
   /** Card to focus after the next render (a keyboard move rebuilds the columns). */
   private focusAfterRender: string | null = null;
+  /** "Show" was clicked under Resolved: old cards are shown until the project changes. */
+  private revealOld = false;
 
   constructor(private cb: BoardCallbacks) {
     this.host = document.createElement('claude-kanban-root');
@@ -195,7 +208,29 @@ export class BoardView {
         });
         return b;
       };
+      const current = this.last ? hideOldDays(this.last.hideResolvedOlderThan) : undefined;
+      const resolvedTitle =
+        (this.last && boardColumns(this.last).find((c) => c.id === RESOLVED_COLUMN)?.title) || 'Resolved';
+      const label = document.createElement('div');
+      label.className = 'menu-label';
+      label.textContent = `Hide ${resolvedTitle} older than`;
+      const choice = (days: HideOldDays | undefined) => {
+        const b = item(
+          (current === days ? '✓ ' : '\u2003') + (days ? `${days} days` : 'Off'),
+          days ? `Hide cards in ${resolvedTitle} with no activity for ${days} days` : 'Show all cards',
+          () => this.cb.onHideOld(days),
+        );
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', String(current === days));
+        return b;
+      };
+      const sep = document.createElement('div');
+      sep.className = 'menu-sep';
       menu.append(
+        label,
+        choice(undefined),
+        ...HIDE_OLD_CHOICES.map((d) => choice(d)),
+        sep,
         item('Export board', 'Download columns and card placement as a JSON file', () => this.cb.onExport()),
         item('Import board…', 'Replace this board\'s layout with an exported file', () => this.fileInput.click()),
       );
@@ -315,6 +350,7 @@ export class BoardView {
   /** Forget the loaded thread page (the project changed). */
   resetPeek(): void {
     this.peek.reset();
+    this.revealOld = false;
   }
 
   /** Show a thread's chat in a popup over the board. */
@@ -367,14 +403,20 @@ export class BoardView {
     const focusId =
       this.focusAfterRender ??
       (active instanceof HTMLElement && active.classList.contains('card') ? active.dataset.id ?? null : null);
-    const filtering = isFilterActive(this.filter);
     const cols = boardColumns(board);
+    const hideOld = hideOldDays(board.hideResolvedOlderThan);
+    const now = Date.now();
     const grid: typeof this.grid = { ids: [], visible: [], full: [], skip: [] };
     this.columnsEl.style.gridTemplateColumns = gridTemplate(cols);
     this.columnsEl.replaceChildren(
       ...cols.map((def, i) => {
         const all = columnCards(board, def.id);
-        const shown = filtering ? all.filter((t) => matchesFilter(t, this.filter)) : all;
+        const v = columnView(all, this.filter, {
+          hideOlderThan: def.id === RESOLVED_COLUMN ? hideOld : undefined,
+          revealOld: this.revealOld,
+          now,
+        });
+        const { shown, filtering } = v;
         const collapsed = isCollapsed(def);
         grid.ids.push(def.id);
         grid.full.push(all.map((t) => t.id));
@@ -382,7 +424,7 @@ export class BoardView {
         grid.skip.push(collapsed);
         return collapsed
           ? this.renderCollapsedColumn(def, shown, all, filtering)
-          : this.renderColumn(def, i, cols.length, shown, all, filtering);
+          : this.renderColumn(def, i, cols.length, shown, all, filtering, v.old);
       }),
       this.renderAddColumn(),
     );
@@ -575,6 +617,7 @@ export class BoardView {
     cards: Thread[],
     all: Thread[],
     filtering: boolean,
+    old = 0,
   ): HTMLElement {
     const colId = def.id;
     const col = document.createElement('section');
@@ -607,11 +650,13 @@ export class BoardView {
     if (!cards.length) {
       const empty = document.createElement('div');
       empty.className = 'empty';
-      empty.textContent = filtering && all.length ? 'No matching threads' : 'Drop a card here';
+      empty.textContent =
+        old && !this.revealOld ? 'No recent threads' : filtering && all.length ? 'No matching threads' : 'Drop a card here';
       list.append(empty);
     }
     for (const t of cards) list.append(this.renderCard(t));
     col.append(h, list);
+    if (old) col.append(this.renderOldFooter(old));
     this.wireDrop(col, list, colId, () => ({ full: all.map((t) => t.id), visible: cards.map((t) => t.id) }));
     return col;
   }
@@ -650,6 +695,25 @@ export class BoardView {
     // No cards are shown, so any drop lands at the top (index 0 in the full list).
     this.wireDrop(col, list, def.id, () => ({ full: all.map((t) => t.id), visible: [] }), true);
     return col;
+  }
+
+  /** `N older hidden · Show` under Resolved, or `· Hide` once revealed. */
+  private renderOldFooter(old: number): HTMLElement {
+    const foot = document.createElement('div');
+    foot.className = 'old-footer';
+    const text = document.createElement('span');
+    text.textContent = this.revealOld ? `Showing ${old} older` : `${old} older hidden`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'link';
+    btn.textContent = this.revealOld ? 'Hide' : 'Show';
+    btn.title = this.revealOld ? 'Hide the older cards again' : 'Show the older cards until you switch project';
+    btn.addEventListener('click', () => {
+      this.revealOld = !this.revealOld;
+      this.rerender();
+    });
+    foot.append(text, ' · ', btn);
+    return foot;
   }
 
   private renderCard(t: Thread): HTMLElement {

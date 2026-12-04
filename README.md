@@ -52,6 +52,10 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   then shows `cards / limit`, and when the column holds more cards than its limit the column turns red. Cards can
   still be dropped there. While a filter is on, the counter shows `shown · total / limit` and the limit is checked
   against the total, not the shown cards.
+* **Board ▾ → Hide Resolved older than** (Off, 7 days, 30 days) hides **Resolved** cards with no activity for that
+  long. The column footer shows `N older hidden · Show` to reveal them until you switch project, and the counter
+  reads `shown / total` like a filter. Cards without a known date stay visible. Nothing is deleted or sent to
+  claude.ai; the setting is saved per project.
 * **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits, collapsed state),
   which column each thread is in and the card order. Thread titles, messages and learned resolve requests are not
   included. **Board ▾ → Import board…** reads such a file and, after you confirm in the bar under the header,
