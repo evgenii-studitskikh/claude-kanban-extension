@@ -4,6 +4,8 @@ import {
   boardColumns,
   COLUMN_COLORS,
   columnCounter,
+  gridTemplate,
+  isCollapsed,
   isOverLimit,
   isProtectedColumn,
   MAX_COLUMN_TITLE,
@@ -59,7 +61,12 @@ export class BoardView {
   /** A render was skipped while editing; catch up when editing ends. */
   private renderSkipped = false;
   /** Shown card ids per column, from the last render (for keyboard navigation). */
-  private grid: { ids: ColumnId[]; visible: string[][]; full: string[][] } = { ids: [], visible: [], full: [] };
+  private grid: { ids: ColumnId[]; visible: string[][]; full: string[][]; skip: boolean[] } = {
+    ids: [],
+    visible: [],
+    full: [],
+    skip: [],
+  };
   /** Card to focus after the next render (a keyboard move rebuilds the columns). */
   private focusAfterRender: string | null = null;
 
@@ -242,7 +249,7 @@ export class BoardView {
       this.searchEl.focus();
       this.searchEl.select();
     } else if (action.type === 'focus') {
-      const next = nextFocus(this.grid.visible, id, action.dir);
+      const next = nextFocus(this.grid.visible, id, action.dir, this.grid.skip);
       e.preventDefault();
       if (next) this.focusCard(next);
     } else if (id && action.type === 'move') {
@@ -259,7 +266,7 @@ export class BoardView {
 
   /** Same code path as a drop, so moving into Resolved still syncs. */
   private moveWithKeyboard(id: string, dir: Direction): void {
-    const to = moveTarget(this.grid.visible, id, dir);
+    const to = moveTarget(this.grid.visible, id, dir, this.grid.skip);
     if (!to) return;
     const index = fullDropIndex(this.grid.full[to.col], this.grid.visible[to.col], to.index, id);
     this.focusAfterRender = id;
@@ -360,16 +367,20 @@ export class BoardView {
       (active instanceof HTMLElement && active.classList.contains('card') ? active.dataset.id ?? null : null);
     const filtering = isFilterActive(this.filter);
     const cols = boardColumns(board);
-    const grid: typeof this.grid = { ids: [], visible: [], full: [] };
-    this.columnsEl.style.gridTemplateColumns = `repeat(${cols.length}, minmax(240px, 1fr)) 150px`;
+    const grid: typeof this.grid = { ids: [], visible: [], full: [], skip: [] };
+    this.columnsEl.style.gridTemplateColumns = gridTemplate(cols);
     this.columnsEl.replaceChildren(
       ...cols.map((def, i) => {
         const all = columnCards(board, def.id);
         const shown = filtering ? all.filter((t) => matchesFilter(t, this.filter)) : all;
+        const collapsed = isCollapsed(def);
         grid.ids.push(def.id);
         grid.full.push(all.map((t) => t.id));
-        grid.visible.push(shown.map((t) => t.id));
-        return this.renderColumn(def, i, cols.length, shown, all, filtering);
+        grid.visible.push(collapsed ? [] : shown.map((t) => t.id));
+        grid.skip.push(collapsed);
+        return collapsed
+          ? this.renderCollapsedColumn(def, shown, all, filtering)
+          : this.renderColumn(def, i, cols.length, shown, all, filtering);
       }),
       this.renderAddColumn(),
     );
@@ -513,6 +524,8 @@ export class BoardView {
           { allowEmpty: true, maxLength: 3, numeric: true },
         );
       }, false, 'Warn when this column holds more cards. Empty or 0 = no limit'),
+      item('Collapse column', () => act({ type: 'collapse', id: def.id, collapsed: true }), false,
+        'Show this column as a narrow strip. Double-click the strip to expand it'),
       item('Move left', () => act({ type: 'move', id: def.id, index: index - 1 }), index === 0),
       item('Move right', () => act({ type: 'move', id: def.id, index: index + 1 }), index === count - 1),
       item(
@@ -571,13 +584,7 @@ export class BoardView {
     );
     const counter = h.children[1] as HTMLElement;
     counter.textContent = columnCounter(def, cards.length, all.length, filtering);
-    if (def.wipLimit) {
-      counter.title = over
-        ? `Over the WIP limit: ${all.length} cards, limit ${def.wipLimit}`
-        : `${all.length} of ${def.wipLimit} cards (WIP limit)`;
-    } else if (filtering) {
-      counter.title = `${cards.length} shown of ${all.length}`;
-    }
+    counter.title = counterHint(def, cards.length, all.length, filtering, over);
     const menuBtn = h.children[2] as HTMLButtonElement;
     menuBtn.title = `Column options: ${def.title}`;
     menuBtn.setAttribute('aria-label', menuBtn.title);
@@ -596,6 +603,42 @@ export class BoardView {
     for (const t of cards) list.append(this.renderCard(t));
     col.append(h, list);
     this.wireDrop(col, list, colId, () => ({ full: all.map((t) => t.id), visible: cards.map((t) => t.id) }));
+    return col;
+  }
+
+  /**
+   * A collapsed column: a narrow strip with the rotated title and the counter.
+   * Double-click (or the ▸ button) expands it. Cards dropped on it go to the top.
+   */
+  private renderCollapsedColumn(def: ColumnDef, cards: Thread[], all: Thread[], filtering: boolean): HTMLElement {
+    const col = document.createElement('section');
+    const over = isOverLimit(def, all.length);
+    col.className = 'column collapsed' + (def.color ? ' colored' : '') + (over ? ' over-limit' : '');
+    col.dataset.col = def.id;
+    if (def.color) col.style.setProperty('--col-color', def.color);
+    const expand = () => this.cb.onColumnAction({ type: 'collapse', id: def.id, collapsed: false });
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'col-expand-btn';
+    btn.textContent = '▸';
+    btn.title = `Expand ${def.title}`;
+    btn.setAttribute('aria-label', btn.title);
+    btn.addEventListener('click', expand);
+    const counter = document.createElement('span');
+    counter.className = 'count';
+    counter.textContent = columnCounter(def, cards.length, all.length, filtering);
+    const title = document.createElement('span');
+    title.className = 'col-title';
+    title.textContent = def.title;
+    const h = document.createElement('h2');
+    h.append(btn, counter, title);
+    col.title = `${def.title}: ${counterHint(def, cards.length, all.length, filtering, over) || `${all.length} card(s)`}. Double-click to expand`;
+    col.addEventListener('dblclick', expand);
+    const list = document.createElement('div');
+    list.className = 'list';
+    col.append(h, list);
+    // No cards are shown, so any drop lands at the top (index 0 in the full list).
+    this.wireDrop(col, list, def.id, () => ({ full: all.map((t) => t.id), visible: [] }), true);
     return col;
   }
 
@@ -665,6 +708,7 @@ export class BoardView {
     list: HTMLElement,
     colId: ColumnId,
     ids: () => { full: string[]; visible: string[] },
+    toTop = false,
   ): void {
     col.addEventListener('dragover', (e) => {
       if (!this.dragId) return;
@@ -672,6 +716,7 @@ export class BoardView {
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
       this.shadow.querySelectorAll('.column.drop-target').forEach((c) => c !== col && c.classList.remove('drop-target'));
       col.classList.add('drop-target');
+      if (toTop) return; // a collapsed strip just highlights
       const idx = this.indexAt(list, e.clientY);
       const cards = [...list.querySelectorAll<HTMLElement>('.card:not(.dragging)')];
       list.insertBefore(this.placeholder, cards[idx] ?? null);
@@ -688,7 +733,7 @@ export class BoardView {
       if (!id) return;
       const { full, visible } = ids();
       // Hidden (filtered-out) cards keep their place in the column order.
-      const idx = fullDropIndex(full, visible, this.indexAt(list, e.clientY), id);
+      const idx = toTop ? 0 : fullDropIndex(full, visible, this.indexAt(list, e.clientY), id);
       this.dragId = null;
       this.clearDropUi();
       this.cb.onMove(id, colId, idx);
@@ -713,6 +758,16 @@ export class BoardView {
 
 function CSS_escape(s: string): string {
   return globalThis.CSS?.escape ? globalThis.CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
+}
+
+/** Tooltip of a column counter ('' when there is nothing to explain). */
+function counterHint(def: ColumnDef, shown: number, total: number, filtering: boolean, over: boolean): string {
+  if (def.wipLimit) {
+    return over
+      ? `Over the WIP limit: ${total} cards, limit ${def.wipLimit}`
+      : `${total} of ${def.wipLimit} cards (WIP limit)`;
+  }
+  return filtering ? `${shown} shown of ${total}` : '';
 }
 
 function formatDate(iso: string): string {

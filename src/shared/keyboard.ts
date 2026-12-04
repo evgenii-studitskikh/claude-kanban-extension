@@ -6,6 +6,12 @@
 /** Visible card ids per column, columns in display order. */
 export type CardGrid = readonly (readonly string[])[];
 
+/**
+ * Per column, true when keyboard navigation must skip it (a collapsed column).
+ * Missing entries mean "not skipped".
+ */
+export type SkipColumns = readonly boolean[];
+
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
 export type KeyAction =
@@ -69,12 +75,15 @@ export function firstCard(grid: CardGrid): string | null {
 
 /**
  * The card that should get focus after pressing an arrow on `id`.
+ * Columns marked in `skip` are treated as empty.
  * Up/Down stay in the column (stopping at the ends). Left/Right go to the
  * card at the same row (or the last one) in the nearest non-empty column on
  * that side. Returns null when there is nowhere to go.
  * When `id` is null or no longer shown, returns the first card.
  */
-export function nextFocus(grid: CardGrid, id: string | null, dir: Direction): string | null {
+export function nextFocus(grid: CardGrid, id: string | null, dir: Direction, skip: SkipColumns = []): string | null {
+  // Cards of skipped columns are never shown, so treat those columns as empty.
+  if (skip.some(Boolean)) grid = grid.map((cards, c) => (skip[c] ? [] : cards));
   const at = id ? locate(grid, id) : null;
   if (!at) return firstCard(grid);
   const { col, row } = at;
@@ -90,18 +99,25 @@ export function nextFocus(grid: CardGrid, id: string | null, dir: Direction): st
 
 /**
  * Where a card lands when moved with the keyboard.
- * Left/Right: the neighbouring column (empty ones included), at the same row
- * or at the end. Up/Down: one place up or down in its own column.
+ * Left/Right: the neighbouring column (empty ones included, skipped ones not),
+ * at the same row or at the end. Up/Down: one place up or down in its own column.
  * `index` is among the target column's shown cards without the moved card,
  * the same meaning a drop position has during drag and drop.
  */
-export function moveTarget(grid: CardGrid, id: string, dir: Direction): { col: number; index: number } | null {
+export function moveTarget(
+  grid: CardGrid,
+  id: string,
+  dir: Direction,
+  skip: SkipColumns = [],
+): { col: number; index: number } | null {
   const at = locate(grid, id);
   if (!at) return null;
   const { col, row } = at;
   if (dir === 'up') return row > 0 ? { col, index: row - 1 } : null;
   if (dir === 'down') return row < grid[col].length - 1 ? { col, index: row + 1 } : null;
-  const target = col + (dir === 'left' ? -1 : 1);
+  const step = dir === 'left' ? -1 : 1;
+  let target = col + step;
+  while (target >= 0 && target < grid.length && skip[target]) target += step;
   if (target < 0 || target >= grid.length) return null;
   return { col: target, index: Math.min(row, grid[target].length) };
 }
