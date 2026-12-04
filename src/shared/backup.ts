@@ -106,6 +106,7 @@ export function parseBackup(text: string): ParseResult {
     if (typeof c.wipLimit === 'number' && Number.isInteger(c.wipLimit) && c.wipLimit > 0 && c.wipLimit <= MAX_WIP_LIMIT) {
       col.wipLimit = c.wipLimit;
     }
+    if (c.collapsed === true) col.collapsed = true;
     columns.push(col);
   }
 

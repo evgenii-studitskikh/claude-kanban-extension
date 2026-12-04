@@ -16,6 +16,8 @@ export interface ColumnDef {
   color?: string;
   /** Work-in-progress limit: the column warns when it holds more cards. undefined = no limit. */
   wipLimit?: number;
+  /** Shown as a narrow strip with the rotated title. undefined = expanded. */
+  collapsed?: boolean;
 }
 
 export const DEFAULT_COLUMNS: readonly ColumnDef[] = [

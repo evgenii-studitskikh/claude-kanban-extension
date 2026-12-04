@@ -78,6 +78,20 @@ button.ghost:hover { background: var(--panel); }
 .column.over-limit .count {
   background: var(--danger); color: #fff; border-radius: 999px; padding: 0 7px; font-weight: 700;
 }
+.column.collapsed { cursor: pointer; overflow: hidden; }
+.column.collapsed h2 {
+  flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; flex: 1; min-height: 0;
+}
+.column.collapsed .col-title {
+  flex: 0 1 auto; writing-mode: vertical-rl; cursor: pointer; max-height: 100%;
+}
+.column.collapsed .count { writing-mode: horizontal-tb; font-size: 12px; }
+.column.collapsed .list { display: none; }
+.col-expand-btn {
+  background: transparent; border: 0; color: inherit; border-radius: 6px;
+  width: 24px; height: 22px; padding: 0; font: 700 13px/1 inherit; cursor: pointer;
+}
+.col-expand-btn:hover { background: var(--card); }
 .col-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .col-menu-btn {
   background: transparent; border: 0; color: var(--muted); border-radius: 6px;

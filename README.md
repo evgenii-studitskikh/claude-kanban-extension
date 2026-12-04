@@ -41,11 +41,15 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   title to rename it, and the **⋯** menu renames, recolors, moves a column left/right or deletes it. Deleting a
   column moves its cards to the bottom of **Open**. **Open** and **Resolved** can be renamed, recolored and moved
   but not deleted: new and reopened threads land in **Open**, and **Resolved** syncs with Claude.
+* **Collapse column** in a column's **⋯** menu shows it as a narrow strip with the rotated title, its accent color
+  and the card counter (red when over the WIP limit). Double-click the strip (or click **▸**) to expand it. Cards
+  dropped on a collapsed column go to its top, and keyboard navigation skips it. The state is saved per project
+  and included in export/import.
 * **Set WIP limit…** in a column's **⋯** menu sets a work-in-progress limit (empty or 0 removes it). The counter
   then shows `cards / limit`, and when the column holds more cards than its limit the column turns red. Cards can
   still be dropped there. While a filter is on, the counter shows `shown · total / limit` and the limit is checked
   against the total, not the shown cards.
-* **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits),
+* **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits, collapsed state),
   which column each thread is in and the card order. Thread titles, messages and learned resolve requests are not
   included. **Board ▾ → Import board…** reads such a file and, after you confirm in the bar under the header,
   replaces this project's layout with it. Cards for threads that are not in this project are skipped, cards in
@@ -77,7 +81,7 @@ A new thread that is already working starts in **In progress** if that column st
 | `src/page/hook.ts` | Runs in the page's JS world: wraps `fetch`/`XHR`, forwards JSON containing threads and resolve-like requests, and replays requests. |
 | `src/shared/extract.ts` | Heuristics that find thread-like objects in any JSON; learning the resolve template. |
 | `src/shared/board-state.ts` | Card placement and card-order logic (unit tested). |
-| `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, WIP limits (unit tested). |
+| `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, collapse, WIP limits (unit tested). |
 | `src/shared/backup.ts` | Board export/import: file format, validation, applying a backup (unit tested). |
 | `src/shared/keyboard.ts` | Keyboard shortcuts: key mapping, next focus target, keyboard moves (unit tested). |
 | `src/content/*` | Content script: per-project routing, DOM fallback, storage, sync. |

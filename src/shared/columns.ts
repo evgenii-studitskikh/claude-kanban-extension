@@ -13,6 +13,8 @@ export const COLUMN_COLORS: readonly string[] = [
 
 export const MAX_COLUMN_TITLE = 40;
 export const MAX_WIP_LIMIT = 999;
+/** Grid width of a collapsed column. */
+export const COLLAPSED_WIDTH = '44px';
 
 /**
  * Parse the WIP limit typed in the column menu. Empty or 0 clears the limit
@@ -52,6 +54,17 @@ export function boardColumns(board: ProjectBoard): ColumnDef[] {
   return [...cols, ...missing].map((c) => ({ ...c }));
 }
 
+/** True when the column is shown as a narrow strip. */
+export function isCollapsed(column: ColumnDef): boolean {
+  return column.collapsed === true;
+}
+
+/** Width of each column in the board grid: a narrow strip for collapsed ones. */
+export function gridTemplate(columns: readonly ColumnDef[], addColumnWidth = '150px'): string {
+  const widths = columns.map((c) => (isCollapsed(c) ? COLLAPSED_WIDTH : 'minmax(240px, 1fr)'));
+  return [...widths, addColumnWidth].join(' ');
+}
+
 export function hasColumn(board: ProjectBoard, id: ColumnId): boolean {
   return boardColumns(board).some((c) => c.id === id);
 }
@@ -73,6 +86,8 @@ export type ColumnAction =
   | { type: 'color'; id: ColumnId; color?: string }
   /** Set the WIP limit; undefined or 0 removes it. */
   | { type: 'wip'; id: ColumnId; limit?: number }
+  /** Collapse a column to a narrow strip, or expand it again. */
+  | { type: 'collapse'; id: ColumnId; collapsed: boolean }
   /** Move a column to `index` in the display order. */
   | { type: 'move'; id: ColumnId; index: number }
   | { type: 'remove'; id: ColumnId };
@@ -136,6 +151,16 @@ export function applyColumnAction(board: ProjectBoard, a: ColumnAction): Project
           if (i !== idx) return c;
           const { wipLimit: _old, ...rest } = c;
           return limit ? { ...rest, wipLimit: limit } : rest;
+        }),
+      );
+    }
+    case 'collapse': {
+      if (!!cols[idx].collapsed === a.collapsed) return board;
+      return withCols(
+        cols.map((c, i) => {
+          if (i !== idx) return c;
+          const { collapsed: _old, ...rest } = c;
+          return a.collapsed ? { ...rest, collapsed: true } : rest;
         }),
       );
     }
