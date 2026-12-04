@@ -12,7 +12,9 @@ import {
   moveCard,
   pruneMissing,
   setLastMessage,
+  sortColumn,
   threadsNeedingLastMessage,
+  type ColumnSort,
 } from '../shared/board-state';
 import {
   API_HEADERS,
@@ -248,6 +250,18 @@ function onMove(id: string, to: ColumnId, index: number): void {
   }
 }
 
+function onSortColumn(col: ColumnId, by: ColumnSort): void {
+  if (!board) return;
+  const next = sortColumn(board, col, by);
+  if (next === board) {
+    view?.toast('The column is already in that order.');
+    return;
+  }
+  board = next;
+  void persist();
+  render();
+}
+
 function onColumnAction(action: ColumnAction): void {
   if (!board) return;
   const next = applyColumnAction(board, action);
@@ -422,6 +436,7 @@ async function main(): Promise<void> {
   view = new BoardView({
     onMove,
     onColumnAction,
+    onSortColumn,
     onOpen,
     onRefresh: () => void refresh(),
     onExport,

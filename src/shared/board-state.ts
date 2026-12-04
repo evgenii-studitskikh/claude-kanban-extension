@@ -74,6 +74,41 @@ export function moveCard(board: ProjectBoard, id: string, to: ColumnId, index: n
   return next;
 }
 
+/** Milliseconds of an ISO date, or null when it is missing or invalid. */
+function dateMs(iso: string | undefined): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+export type ColumnSort = 'activity' | 'title';
+
+/**
+ * One-off sort of a column, saved as its manual order (dragging afterwards
+ * works as before). `activity`: newest `updatedAt` first; cards without a
+ * valid date go to the bottom. `title`: A→Z, case-insensitive. Ties keep
+ * their current relative order. Returns the same board when nothing changes.
+ */
+export function sortColumn(board: ProjectBoard, col: ColumnId, by: ColumnSort): ProjectBoard {
+  const current = columnCards(board, col);
+  const indexed = current.map((t, i) => ({ t, i, ms: dateMs(t.updatedAt) }));
+  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  indexed.sort((a, b) => {
+    if (by === 'title') return collator.compare(a.t.title ?? '', b.t.title ?? '') || a.i - b.i;
+    if (a.ms === null || b.ms === null) return a.ms === b.ms ? a.i - b.i : a.ms === null ? 1 : -1;
+    return b.ms - a.ms || a.i - b.i;
+  });
+  const sorted = indexed.map((x) => x.t.id);
+  const prev = board.order[col] ?? [];
+  if (sorted.length === prev.length && sorted.every((id, i) => prev[i] === id)) return board;
+  return { ...board, order: { ...cloneOrder(board.order), [col]: sorted } };
+}
+
+/** Shorthand for the issue's helper name: newest activity first. */
+export function sortColumnByActivity(board: ProjectBoard, col: ColumnId): ProjectBoard {
+  return sortColumn(board, col, 'activity');
+}
+
 /** Cards of a column in display order: manual order first, then newest. */
 export function columnCards(board: ProjectBoard, col: ColumnId): Thread[] {
   const ids = Object.keys(board.threads).filter((id) => effectiveColumn(board, id) === col);

@@ -41,6 +41,9 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   title to rename it, and the **⋯** menu renames, recolors, moves a column left/right or deletes it. Deleting a
   column moves its cards to the bottom of **Open**. **Open** and **Resolved** can be renamed, recolored and moved
   but not deleted: new and reopened threads land in **Open**, and **Resolved** syncs with Claude.
+* **Sort by last activity** / **Sort by title** in a column's **⋯** menu reorder that column's cards once (newest
+  activity first, or A→Z) and save it as the column's manual order; dragging afterwards works as before. Cards
+  without a known date go to the bottom. Nothing is sent to claude.ai.
 * **Collapse column** in a column's **⋯** menu shows it as a narrow strip with the rotated title, its accent color
   and the card counter (red when over the WIP limit). Double-click the strip (or click **▸**) to expand it. Cards
   dropped on a collapsed column go to its top, and keyboard navigation skips it. The state is saved per project
