@@ -111,6 +111,12 @@ button.ghost:hover { background: var(--panel); }
 }
 .col-menu > button:hover:not(:disabled) { background: var(--panel); }
 .col-menu > button:disabled { color: var(--muted); cursor: default; opacity: .6; }
+.menu-label { color: var(--muted); font-size: 11.5px; padding: 6px 8px 2px; }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+.old-footer { color: var(--muted); font-size: 12px; padding: 6px 14px 10px; border-top: 1px solid var(--border); }
+button.link {
+  background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline;
+}
 .board-menu { top: calc(100% - 6px); right: auto; }
 button.primary {
   background: var(--accent); color: var(--accent-text); border: 0; border-radius: 8px;

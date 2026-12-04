@@ -69,6 +69,10 @@ export interface CardEntry {
   lastNativeResolved?: boolean;
 }
 
+/** Choices of the "Hide resolved older than…" board setting. */
+export const HIDE_OLD_CHOICES = [7, 30] as const;
+export type HideOldDays = (typeof HIDE_OLD_CHOICES)[number];
+
 export interface ProjectBoard {
   /** Columns in display order; undefined = DEFAULT_COLUMNS (boards saved before custom columns). */
   columns?: ColumnDef[];
@@ -77,6 +81,8 @@ export interface ProjectBoard {
   order: Record<ColumnId, string[]>;
   /** Last known thread metadata, so the board renders instantly. */
   threads: Record<string, Thread>;
+  /** Hide Resolved cards whose last activity is older than this many days. undefined = off. */
+  hideResolvedOlderThan?: HideOldDays;
   /** GET endpoint that returned this project's threads (templated). */
   listEndpoint?: string;
 }

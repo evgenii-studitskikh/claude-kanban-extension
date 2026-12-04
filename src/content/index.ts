@@ -34,7 +34,7 @@ import {
   templateUrlFor,
 } from '../shared/extract';
 import { applyColumnAction, effectiveColumn, type ColumnAction } from '../shared/columns';
-import { RESOLVED_COLUMN, type ColumnId, type ProjectBoard, type RequestTemplate, type ResolveTemplates, type Thread } from '../shared/types';
+import { RESOLVED_COLUMN, type ColumnId, type HideOldDays, type ProjectBoard, type RequestTemplate, type ResolveTemplates, type Thread } from '../shared/types';
 import { onPageMessage, replay } from './bridge';
 import { findThreadLink, scanDom } from './dom-source';
 import { applyBackup, backupFileName, exportBoard, parseBackup, serializeBackup } from '../shared/backup';
@@ -262,6 +262,14 @@ function onSortColumn(col: ColumnId, by: ColumnSort): void {
   render();
 }
 
+function onHideOld(days: HideOldDays | undefined): void {
+  if (!board || board.hideResolvedOlderThan === days) return;
+  const { hideResolvedOlderThan: _old, ...rest } = board;
+  board = days ? { ...rest, hideResolvedOlderThan: days } : rest;
+  void persist();
+  render();
+}
+
 function onColumnAction(action: ColumnAction): void {
   if (!board) return;
   const next = applyColumnAction(board, action);
@@ -437,6 +445,7 @@ async function main(): Promise<void> {
     onMove,
     onColumnAction,
     onSortColumn,
+    onHideOld,
     onOpen,
     onRefresh: () => void refresh(),
     onExport,
