@@ -1,4 +1,4 @@
-import { columnCards } from '../shared/board-state';
+import { columnCards, type ColumnSort } from '../shared/board-state';
 import { countNeedsInput, emptyFilter, fullDropIndex, needsInput, isFilterActive, matchesFilter, STATUS_FILTERS } from '../shared/filter';
 import {
   boardColumns,
@@ -21,6 +21,8 @@ export interface BoardCallbacks {
   onMove(threadId: string, to: ColumnId, index: number): void;
   /** Add, rename, recolor, reorder or delete a column. */
   onColumnAction(action: ColumnAction): void;
+  /** One-off sort of a column's cards, saved as its manual order. */
+  onSortColumn(columnId: ColumnId, by: ColumnSort): void;
   onOpen(threadId: string, newTab: boolean): void;
   onRefresh(): void;
   /** Download the project's layout as a JSON file. */
@@ -524,6 +526,14 @@ export class BoardView {
           { allowEmpty: true, maxLength: 3, numeric: true },
         );
       }, false, 'Warn when this column holds more cards. Empty or 0 = no limit'),
+      item('Sort by last activity', () => {
+        this.stopEditing();
+        this.cb.onSortColumn(def.id, 'activity');
+      }, false, 'Reorder the cards once, newest activity first. Dragging afterwards works as before'),
+      item('Sort by title', () => {
+        this.stopEditing();
+        this.cb.onSortColumn(def.id, 'title');
+      }, false, 'Reorder the cards once, A to Z'),
       item('Collapse column', () => act({ type: 'collapse', id: def.id, collapsed: true }), false,
         'Show this column as a narrow strip. Double-click the strip to expand it'),
       item('Move left', () => act({ type: 'move', id: def.id, index: index - 1 }), index === 0),
