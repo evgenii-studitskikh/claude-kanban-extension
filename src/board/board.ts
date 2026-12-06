@@ -12,6 +12,7 @@ import {
   parseWipLimit,
   type ColumnAction,
 } from '../shared/columns';
+import { boardLabels, cardLabelNames, cardLabels, cycleLabelColor, MAX_LABEL_NAME, MAX_LABELS, type LabelAction } from '../shared/labels';
 import { isTypingTarget, keyAction, moveTarget, nextFocus, type Direction } from '../shared/keyboard';
 import {
   HIDE_OLD_CHOICES,
@@ -32,6 +33,8 @@ export interface BoardCallbacks {
   onColumnAction(action: ColumnAction): void;
   /** One-off sort of a column's cards, saved as its manual order. */
   onSortColumn(columnId: ColumnId, by: ColumnSort): void;
+  /** Create, rename, recolor or delete a label, or toggle it on a card. */
+  onLabelAction(action: LabelAction): void;
   onOpen(threadId: string, newTab: boolean): void;
   onRefresh(): void;
   /** Change the "Hide resolved older than…" setting (undefined = off). */
@@ -95,7 +98,7 @@ export class BoardView {
         <div class="overlay" hidden role="dialog" aria-label="Kanban">
           <header>
             <h1>Project threads</h1>
-            <input class="search" type="search" placeholder="Search threads" aria-label="Search threads" />
+            <input class="search" type="search" placeholder="Search threads, #label" aria-label="Search threads" />
             <div class="chips" role="group" aria-label="Filter by status"></div>
             <span class="status"></span>
             <button class="ghost" data-act="board-menu" aria-haspopup="menu" aria-expanded="false" title="Export or import this board">Board ▾</button>
@@ -415,6 +418,7 @@ export class BoardView {
           hideOlderThan: def.id === RESOLVED_COLUMN ? hideOld : undefined,
           revealOld: this.revealOld,
           now,
+          labelsOf: (id) => cardLabelNames(board, id),
         });
         const { shown, filtering } = v;
         const collapsed = isCollapsed(def);
@@ -727,6 +731,23 @@ export class BoardView {
     const title = document.createElement('div');
     title.className = 'title';
     title.textContent = t.title;
+    const menuBtn = document.createElement('button');
+    menuBtn.type = 'button';
+    menuBtn.className = 'card-menu-btn';
+    menuBtn.textContent = '⋯';
+    menuBtn.title = 'Labels (or right-click the card)';
+    menuBtn.setAttribute('aria-label', `Labels: ${t.title}`);
+    menuBtn.setAttribute('aria-haspopup', 'menu');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.draggable = false;
+    menuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleCardMenu(t.id, card, menuBtn);
+    });
+    card.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      this.toggleCardMenu(t.id, card, menuBtn);
+    });
     const meta = document.createElement('div');
     meta.className = 'meta';
     if (t.updatedAt) {
@@ -742,7 +763,10 @@ export class BoardView {
       if (waiting) b.title = 'Waiting on you';
       meta.append(b);
     }
-    card.append(title, meta);
+    card.append(menuBtn, title);
+    const pills = this.renderLabelPills(t.id);
+    if (pills) card.append(pills);
+    card.append(meta);
     const snippet = t.lastMessage ?? t.snippet;
     if (snippet) {
       const s = document.createElement('div');
@@ -773,6 +797,164 @@ export class BoardView {
       if (this.last) this.render(this.last);
     });
     return card;
+  }
+
+  /* ------------------------------- labels ------------------------------- */
+
+  private renderLabelPills(threadId: string): HTMLElement | null {
+    const labels = this.last ? cardLabels(this.last, threadId) : [];
+    if (!labels.length) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'labels';
+    for (const l of labels) {
+      const pill = document.createElement('span');
+      pill.className = 'label-pill';
+      pill.style.setProperty('--label-color', l.color);
+      pill.textContent = l.name;
+      pill.title = `Label "${l.name}". Search #${l.name.toLowerCase().replace(/\s+/g, '-')} to filter`;
+      wrap.append(pill);
+    }
+    return wrap;
+  }
+
+  /**
+   * Label menu of a card, shown right under it: click a label to put it on
+   * the card or take it off; type a name to create one. Stays open while you
+   * pick several labels; the board catches up when it closes.
+   */
+  private toggleCardMenu(threadId: string, card: HTMLElement, anchor: HTMLElement): void {
+    if (this.editing && anchor.getAttribute('aria-expanded') === 'true') {
+      this.stopEditing();
+      return;
+    }
+    const menu = document.createElement('div');
+    menu.className = 'col-menu card-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Card labels');
+    // Keep clicks and drags inside the menu away from the card.
+    for (const type of ['click', 'dblclick', 'contextmenu', 'auxclick']) menu.addEventListener(type, (e) => e.stopPropagation());
+    menu.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // keep typing away from the board shortcuts
+      if (e.key === 'Escape') {
+        this.stopEditing();
+        this.focusCard(threadId);
+      }
+    });
+    const rows = document.createElement('div');
+    rows.className = 'label-rows';
+    const input = document.createElement('input');
+    input.className = 'col-input label-new';
+    input.placeholder = 'New label';
+    input.maxLength = MAX_LABEL_NAME;
+    input.setAttribute('aria-label', 'New label name');
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && input.value.trim()) {
+        this.cb.onLabelAction({ type: 'add', name: input.value, threadId });
+        input.value = '';
+        fill();
+      }
+    });
+    const fill = () => {
+      const board = this.last;
+      const labels = board ? boardLabels(board) : [];
+      const on = new Set(board ? cardLabels(board, threadId).map((l) => l.id) : []);
+      input.disabled = labels.length >= MAX_LABELS;
+      input.placeholder = input.disabled ? `Up to ${MAX_LABELS} labels` : labels.length ? 'New label' : 'First label, e.g. bug';
+      rows.replaceChildren(
+        ...labels.map((l) => {
+          const row = document.createElement('div');
+          row.className = 'label-row';
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'swatch label-dot';
+          dot.style.background = l.color;
+          dot.title = 'Change color';
+          dot.setAttribute('aria-label', `Change color of ${l.name}`);
+          dot.addEventListener('click', () => {
+            this.cb.onLabelAction({ type: 'color', id: l.id, color: cycleLabelColor(l.color) });
+            fill();
+          });
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'label-toggle';
+          toggle.setAttribute('role', 'menuitemcheckbox');
+          toggle.setAttribute('aria-checked', String(on.has(l.id)));
+          toggle.textContent = (on.has(l.id) ? '✓ ' : '\u2003') + l.name;
+          toggle.addEventListener('click', () => {
+            this.cb.onLabelAction({ type: 'toggle', id: l.id, threadId });
+            fill();
+          });
+          const rename = document.createElement('button');
+          rename.type = 'button';
+          rename.className = 'label-icon';
+          rename.textContent = '✎';
+          rename.title = 'Rename label';
+          rename.setAttribute('aria-label', `Rename ${l.name}`);
+          rename.addEventListener('click', () => this.renameLabelInRow(toggle, l.id, l.name, fill));
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'label-icon';
+          del.textContent = '×';
+          del.title = 'Delete label from all cards';
+          del.setAttribute('aria-label', `Delete ${l.name}`);
+          del.addEventListener('click', () => {
+            const used = board ? Object.values(board.cardLabels ?? {}).filter((ids) => ids.includes(l.id)).length : 0;
+            this.stopEditing();
+            this.confirm(
+              `Delete label "${l.name}"?${used ? ` It is removed from ${used} card${used === 1 ? '' : 's'}.` : ''}`,
+              'Delete',
+              () => this.cb.onLabelAction({ type: 'remove', id: l.id }),
+            );
+          });
+          row.append(dot, toggle, rename, del);
+          return row;
+        }),
+      );
+    };
+    fill();
+    menu.append(rows, input);
+    const onOutside = (e: MouseEvent) => {
+      if (!e.composedPath().includes(menu) && !e.composedPath().includes(anchor)) this.stopEditing();
+    };
+    this.startEditing(() => {
+      menu.remove();
+      anchor.setAttribute('aria-expanded', 'false');
+      card.draggable = true;
+      this.shadow.removeEventListener('mousedown', onOutside as EventListener, true);
+    });
+    this.shadow.addEventListener('mousedown', onOutside as EventListener, true);
+    anchor.setAttribute('aria-expanded', 'true');
+    card.draggable = false; // text selection in the input must not start a drag
+    card.after(menu);
+    input.focus();
+  }
+
+  /** Swap a label row's name for an input. Enter or blur saves, Esc cancels. */
+  private renameLabelInRow(target: HTMLElement, id: string, name: string, refresh: () => void): void {
+    const input = document.createElement('input');
+    input.className = 'col-input';
+    input.value = name;
+    input.maxLength = MAX_LABEL_NAME;
+    input.setAttribute('aria-label', 'Label name');
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (save && v && v !== name) this.cb.onLabelAction({ type: 'rename', id, name: v });
+      if (input.isConnected) refresh();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') finish(true);
+      else if (e.key === 'Escape') {
+        e.stopPropagation(); // cancel the rename, keep the menu open
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+    target.replaceWith(input);
+    input.focus();
+    input.select();
   }
 
   private placeholder = Object.assign(document.createElement('div'), { className: 'placeholder' });

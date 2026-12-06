@@ -158,7 +158,32 @@ button.primary {
 .card.needs-input { border-left: 4px solid var(--accent); padding-left: 9px; background: var(--attention-bg); }
 .card.dragging { opacity: .4; }
 .card.pending { opacity: .6; }
-.card .title { font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+.card { position: relative; }
+.card-menu-btn {
+  position: absolute; top: 6px; right: 6px; background: transparent; border: 0; color: var(--muted);
+  border-radius: 6px; width: 24px; height: 22px; padding: 0; font: 700 14px/1 inherit; cursor: pointer; opacity: 0;
+}
+.card:hover .card-menu-btn, .card:focus-within .card-menu-btn, .card-menu-btn[aria-expanded="true"] { opacity: 1; }
+.card-menu-btn:hover, .card-menu-btn[aria-expanded="true"] { background: var(--panel); }
+.card-menu { position: static; min-width: 0; margin-top: -4px; }
+.label-rows { display: flex; flex-direction: column; gap: 2px; }
+.label-row { display: flex; align-items: center; gap: 4px; }
+.label-row > .label-dot { flex: none; width: 14px; height: 14px; margin: 0 4px; }
+.label-row > .col-input { padding: 4px 6px; }
+.label-toggle, .label-icon {
+  background: transparent; border: 0; color: var(--text); text-align: left; border-radius: 6px;
+  padding: 5px 6px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.label-toggle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-icon { color: var(--muted); flex: none; }
+.label-toggle:hover, .label-icon:hover { background: var(--panel); color: var(--text); }
+.label-new { margin: 4px 2px 2px; padding: 5px 8px; }
+.labels { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.label-pill {
+  border-radius: 999px; padding: 0 7px; font-size: 11.5px; line-height: 18px; font-weight: 600;
+  color: #fff; background: var(--label-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card .title { padding-right: 20px; font-weight: 600; margin-bottom: 4px; word-break: break-word; }
 .card .meta { color: var(--muted); font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
 .card .snippet { color: var(--muted); font-size: 12.5px; margin-top: 6px;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

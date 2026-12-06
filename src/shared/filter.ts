@@ -1,3 +1,4 @@
+import { LABEL_SEARCH_PREFIX, matchesLabelTerm } from './labels';
 import { HIDE_OLD_CHOICES, type HideOldDays, type Thread } from './types';
 
 /** Quick status filters shown in the board header, keyed by native section status. */
@@ -9,7 +10,10 @@ export const STATUS_FILTERS: { id: string; label: string }[] = [
 ];
 
 export interface BoardFilter {
-  /** Free text; every word must appear in the title, snippet or last message. */
+  /**
+   * Free text; every word must appear in the title, snippet or last message.
+   * A `#word` must match the start of one of the card's label names.
+   */
   query: string;
   /** Native statuses to show; empty = all. */
   states: Set<string>;
@@ -43,12 +47,19 @@ export function countNeedsInput(threads: Iterable<Pick<Thread, 'state' | 'resolv
   return n;
 }
 
-export function matchesFilter(t: Thread, f: BoardFilter): boolean {
+/** `labels` are the names of the card's labels (for `#label` terms). */
+export function matchesFilter(t: Thread, f: BoardFilter, labels: readonly string[] = []): boolean {
   if (f.states.size && !f.states.has(normalizeState(t.state))) return false;
   const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const haystack = [t.title, t.snippet, t.lastMessage].filter(Boolean).join('\n').toLowerCase();
-  return words.every((w) => haystack.includes(w));
+  return words.every((w) => {
+    if (w.startsWith(LABEL_SEARCH_PREFIX)) {
+      const term = w.slice(LABEL_SEARCH_PREFIX.length);
+      return term ? matchesLabelTerm(labels, term) : true; // a bare "#" is still being typed
+    }
+    return haystack.includes(w);
+  });
 }
 
 /**
@@ -103,10 +114,10 @@ export interface ColumnView {
 export function columnView(
   all: Thread[],
   f: BoardFilter,
-  opts: { hideOlderThan?: number; revealOld?: boolean; now: number },
+  opts: { hideOlderThan?: number; revealOld?: boolean; now: number; labelsOf?: (threadId: string) => string[] },
 ): ColumnView {
   const active = isFilterActive(f);
-  const matching = active ? all.filter((t) => matchesFilter(t, f)) : all;
+  const matching = active ? all.filter((t) => matchesFilter(t, f, opts.labelsOf?.(t.id))) : all;
   if (!opts.hideOlderThan) return { shown: matching, old: 0, filtering: active };
   const recent = matching.filter((t) => !isOlderThan(t, opts.hideOlderThan, opts.now));
   const old = matching.length - recent.length;
