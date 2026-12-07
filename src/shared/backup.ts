@@ -1,5 +1,14 @@
-import { boardColumns, cleanTitle, MAX_WIP_LIMIT } from './columns';
-import { OPEN_COLUMN, RESOLVED_COLUMN, type CardEntry, type ColumnDef, type ColumnId, type ProjectBoard } from './types';
+import { boardColumns, cleanTitle, COLUMN_COLORS, MAX_WIP_LIMIT } from './columns';
+import { boardLabels, cleanLabelName, MAX_LABELS } from './labels';
+import {
+  OPEN_COLUMN,
+  RESOLVED_COLUMN,
+  type CardEntry,
+  type ColumnDef,
+  type ColumnId,
+  type LabelDef,
+  type ProjectBoard,
+} from './types';
 
 /** Marker that tells a board backup apart from any other JSON file. */
 export const BACKUP_FORMAT = 'claude-kanban-board';
@@ -10,7 +19,7 @@ export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
 const MAX_COLUMNS = 50;
 
 /**
- * The exported file. Only the layout: no thread titles, messages, cached
+ * The exported file. Only the layout and labels: no thread titles, messages, cached
  * metadata or learned resolve requests.
  */
 export interface BoardBackup {
@@ -23,6 +32,10 @@ export interface BoardBackup {
   entries: Record<string, { column: ColumnId }>;
   /** Manual card order per column id. */
   order: Record<ColumnId, string[]>;
+  /** Card labels. Missing in files made before labels existed. */
+  labels?: LabelDef[];
+  /** Label ids per thread id. */
+  cardLabels?: Record<string, string[]>;
 }
 
 export type ParseResult = { ok: true; backup: BoardBackup } | { ok: false; error: string };
@@ -45,6 +58,12 @@ export function exportBoard(projectId: string, board: ProjectBoard, now = new Da
   // Orders of deleted columns are left out.
   const order: BoardBackup['order'] = {};
   for (const c of columns) order[c.id] = [...(board.order[c.id] ?? [])];
+  const labels = boardLabels(board);
+  const cardLabels: Record<string, string[]> = {};
+  for (const [id, ids] of Object.entries(board.cardLabels ?? {})) {
+    const known = ids.filter((x) => labels.some((l) => l.id === x));
+    if (known.length) cardLabels[id] = known;
+  }
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -53,6 +72,8 @@ export function exportBoard(projectId: string, board: ProjectBoard, now = new Da
     columns,
     entries,
     order,
+    labels,
+    cardLabels,
   };
 }
 
@@ -123,6 +144,29 @@ export function parseBackup(text: string): ParseResult {
     order[col] = [...new Set(ids.filter((x): x is string => typeof x === 'string' && x !== ''))];
   }
 
+  let labels: LabelDef[] | undefined;
+  let cardLabels: Record<string, string[]> | undefined;
+  if (raw.labels !== undefined) {
+    if (!Array.isArray(raw.labels)) return fail('The label list is broken.');
+    const list: LabelDef[] = (labels = []);
+    // Labels are optional extras: invalid ones are dropped instead of failing the import.
+    for (const l of raw.labels.slice(0, MAX_LABELS)) {
+      if (!isObject(l) || typeof l.id !== 'string' || !COLUMN_ID.test(l.id)) continue;
+      const name = typeof l.name === 'string' ? cleanLabelName(l.name) : '';
+      if (!name || labels.some((x) => x.id === l.id || x.name.toLowerCase() === name.toLowerCase())) continue;
+      const color = typeof l.color === 'string' && COLUMN_COLORS.includes(l.color) ? l.color : COLUMN_COLORS[0];
+      labels.push({ id: l.id, name, color });
+    }
+    cardLabels = {};
+    if (isObject(raw.cardLabels)) {
+      for (const [id, ids] of Object.entries(raw.cardLabels)) {
+        if (!id || id === '__proto__' || !Array.isArray(ids)) continue;
+        const known = [...new Set(ids.filter((x): x is string => typeof x === 'string' && list.some((l) => l.id === x)))];
+        if (known.length) cardLabels[id] = known;
+      }
+    }
+  }
+
   return {
     ok: true,
     backup: {
@@ -133,12 +177,14 @@ export function parseBackup(text: string): ParseResult {
       columns,
       entries,
       order,
+      ...(labels ? { labels, cardLabels } : {}),
     },
   };
 }
 
 /**
- * Replace the board's layout with the backup. Thread metadata stays as is.
+ * Replace the board's layout (and labels, when the file has them) with the
+ * backup. Thread metadata stays as is.
  * Cards for threads this board doesn't know are ignored; cards in unknown
  * columns land in Open; a thread resolved in Claude stays in Resolved.
  * Threads the file doesn't mention keep their column if it still exists.
@@ -174,5 +220,15 @@ export function applyBackup(board: ProjectBoard, backup: BoardBackup): { board: 
     order[c.id] = (backup.order[c.id] ?? []).filter((id) => isThread(id) && entries[id]?.column === c.id);
   }
 
-  return { board: { ...withCols, columns, entries, order }, summary: { columns: columns.length, placed, ignored } };
+  const next: ProjectBoard = { ...withCols, columns, entries, order };
+  // Files made before labels existed keep the board's current labels.
+  if (backup.labels) {
+    next.labels = backup.labels.map((l) => ({ ...l }));
+    const cardLabels: Record<string, string[]> = {};
+    for (const [id, ids] of Object.entries(backup.cardLabels ?? {})) {
+      if (isThread(id) && ids.length) cardLabels[id] = [...ids];
+    }
+    next.cardLabels = cardLabels;
+  }
+  return { board: next, summary: { columns: columns.length, placed, ignored } };
 }

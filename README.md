@@ -27,7 +27,14 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
 * The search box in the header filters cards by title, first message and last message (every word must match).
   The **Working**, **Needs input**, **Failed** and **Idle** chips show only threads with that native status; pick
   several to combine them. Column counters show `shown / total` while a filter is on, and `Esc` in the search box
-  clears it. Dragging still works while filtered; hidden cards keep their place.
+  clears it. Dragging still works while filtered; hidden cards keep their place. A `#word` term matches cards
+  with a label whose name starts with that word (spaces in label names are written as `-`, e.g. `#needs-review`),
+  and combines with other words.
+* **Labels**: the **⋯** button on a card (shown on hover) or a right-click on the card opens its label menu. Click a
+  label to put it on the card or take it off, type a name and press `Enter` to create a label (it is added to the
+  card), click the color dot to change the label's color, **✎** to rename it and **×** to delete it from all cards.
+  Labels are defined per project (up to 30), shown as colored pills under the card title, stored locally and
+  included in export/import. Nothing is sent to claude.ai.
 * Threads waiting on you (native status **Needs input**) get an accent stripe and a highlighted status badge,
   and the **▦ Kanban** button shows how many there are, even while the board is closed.
 * Drag cards between and within columns; columns and order are saved per project.
@@ -57,9 +64,9 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   reads `shown / total` like a filter. Cards without a known date stay visible. Nothing is deleted or sent to
   claude.ai; the setting is saved per project.
 * **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits, collapsed state),
-  which column each thread is in and the card order. Thread titles, messages and learned resolve requests are not
+  which column each thread is in, the card order and the project's labels with their cards. Thread titles, messages and learned resolve requests are not
   included. **Board ▾ → Import board…** reads such a file and, after you confirm in the bar under the header,
-  replaces this project's layout with it. Cards for threads that are not in this project are skipped, cards in
+  replaces this project's layout (and labels, if the file has them) with it. Cards for threads that are not in this project are skipped, cards in
   columns the file doesn't define land in **Open**, and threads resolved in Claude stay in **Resolved**. Importing
   never sends resolve requests to Claude. A file from another project is accepted too: mostly its columns apply.
 * Cards show a fragment of the thread's last message. It is fetched while the board is open, cached, and
@@ -89,6 +96,7 @@ A new thread that is already working starts in **In progress** if that column st
 | `src/shared/extract.ts` | Heuristics that find thread-like objects in any JSON; learning the resolve template. |
 | `src/shared/board-state.ts` | Card placement and card-order logic (unit tested). |
 | `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, collapse, WIP limits (unit tested). |
+| `src/shared/labels.ts` | Card labels: create, rename, recolor, delete, assign, `#label` search matching (unit tested). |
 | `src/shared/backup.ts` | Board export/import: file format, validation, applying a backup (unit tested). |
 | `src/shared/keyboard.ts` | Keyboard shortcuts: key mapping, next focus target, keyboard moves (unit tested). |
 | `src/content/*` | Content script: per-project routing, DOM fallback, storage, sync. |

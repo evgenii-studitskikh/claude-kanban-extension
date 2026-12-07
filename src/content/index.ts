@@ -34,6 +34,7 @@ import {
   templateUrlFor,
 } from '../shared/extract';
 import { applyColumnAction, effectiveColumn, type ColumnAction } from '../shared/columns';
+import { applyLabelAction, MAX_LABELS, type LabelAction } from '../shared/labels';
 import { RESOLVED_COLUMN, type ColumnId, type HideOldDays, type ProjectBoard, type RequestTemplate, type ResolveTemplates, type Thread } from '../shared/types';
 import { onPageMessage, replay } from './bridge';
 import { findThreadLink, scanDom } from './dom-source';
@@ -279,6 +280,19 @@ function onColumnAction(action: ColumnAction): void {
   render();
 }
 
+function onLabelAction(action: LabelAction): void {
+  if (!board) return;
+  const next = applyLabelAction(board, action);
+  if (next === board) {
+    if (action.type === 'add' && (board.labels?.length ?? 0) >= MAX_LABELS) view?.toast(`A project can have up to ${MAX_LABELS} labels.`);
+    else if (action.type === 'rename') view?.toast('Another label already has that name.');
+    return;
+  }
+  board = next;
+  void persist();
+  render();
+}
+
 /** Download the layout. The file is made in the browser and never uploaded. */
 function onExport(): void {
   if (!projectId || !board) return;
@@ -307,7 +321,7 @@ function onImport(text: string): void {
   const other = backup.projectId !== pid ? ' The file comes from another project, so mostly its columns will apply.' : '';
   const n = backup.columns.length;
   view?.confirm(
-    `Replace this board's columns and card placement with the file (${n} column${n === 1 ? '' : 's'})?${other}`,
+    `Replace this board's columns, card placement and labels with the file (${n} column${n === 1 ? '' : 's'})?${other}`,
     'Replace',
     () => {
       if (projectId !== pid || !board) return;
@@ -444,6 +458,7 @@ async function main(): Promise<void> {
   view = new BoardView({
     onMove,
     onColumnAction,
+    onLabelAction,
     onSortColumn,
     onHideOld,
     onOpen,

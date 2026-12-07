@@ -63,6 +63,15 @@ export interface ResolveTemplates {
   unresolve?: RequestTemplate;
 }
 
+/** A local card label, defined per project. */
+export interface LabelDef {
+  /** Generated id (`lbl_…`). */
+  id: string;
+  name: string;
+  /** CSS color (hex), one of the column colors. */
+  color: string;
+}
+
 export interface CardEntry {
   column: ColumnId;
   /** Native resolved flag the last time we saw this thread. */
@@ -83,6 +92,10 @@ export interface ProjectBoard {
   threads: Record<string, Thread>;
   /** Hide Resolved cards whose last activity is older than this many days. undefined = off. */
   hideResolvedOlderThan?: HideOldDays;
+  /** Card labels of this project, in display order. undefined = none yet. */
+  labels?: LabelDef[];
+  /** Label ids per thread id. A thread without labels has no key. */
+  cardLabels?: Record<string, string[]>;
   /** GET endpoint that returned this project's threads (templated). */
   listEndpoint?: string;
 }
