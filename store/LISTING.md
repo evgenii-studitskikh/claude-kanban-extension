@@ -25,6 +25,11 @@ and what is done.
 FEATURES
 • One click (or Alt+K) opens the board on any claude.ai project page. Esc closes it.
 • Drag cards between and within columns. Layout and order are saved per project.
+• Custom columns: add, rename, recolor, reorder, collapse and delete them. Optional WIP limits per column.
+• Sort a column by last activity or title, and hide old cards in Resolved.
+• Search and status filters; threads that need your input are highlighted.
+• Local labels on cards.
+• Keyboard navigation, plus export and import of your boards.
 • Click a card to open the thread (Ctrl/Cmd+click opens a new tab).
 • Resolve sync: threads resolved in Claude move to Resolved automatically. After you resolve one thread
   in Claude's own UI, dragging a card to Resolved resolves it in Claude too.
