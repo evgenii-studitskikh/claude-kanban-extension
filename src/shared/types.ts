@@ -96,6 +96,8 @@ export interface ProjectBoard {
   labels?: LabelDef[];
   /** Label ids per thread id. A thread without labels has no key. */
   cardLabels?: Record<string, string[]>;
+  /** Private one-line note per thread id. A thread without a note has no key. */
+  notes?: Record<string, string>;
   /** GET endpoint that returned this project's threads (templated). */
   listEndpoint?: string;
 }

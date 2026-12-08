@@ -18,7 +18,9 @@ export type KeyAction =
   | { type: 'focus'; dir: Direction }
   | { type: 'move'; dir: Direction }
   | { type: 'open'; fullPage: boolean; newTab: boolean }
-  | { type: 'search' };
+  | { type: 'search' }
+  /** Edit the focused card's private note. */
+  | { type: 'note' };
 
 export interface KeyLike {
   key: string;
@@ -55,6 +57,7 @@ export function keyAction(e: KeyLike, onCard: boolean): KeyAction | null {
   if (!onCard || e.altKey) return null;
   if (e.key === '[') return { type: 'move', dir: 'left' };
   if (e.key === ']') return { type: 'move', dir: 'right' };
+  if ((e.key === 'n' || e.key === 'N') && !e.shiftKey) return { type: 'note' };
   return null;
 }
 
