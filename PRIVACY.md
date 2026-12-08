@@ -19,14 +19,14 @@ needed to build the board.
 
 ## What the extension stores (locally only)
 
-- Your board layout per project: which column each thread is in, the card order, and the labels you put on cards.
+- Your board layout per project: which column each thread is in, the card order, the labels you put on cards, and the private notes you write on cards.
 - Thread ids and titles needed to draw the board.
 - A "resolve" request template learned from claude.ai's own UI (URL, method, body shape, and non-sensitive headers
   such as `content-type`). `Authorization` headers, cookies, tokens and similar secrets are **never** stored.
 - Extension settings.
 
 This data never leaves your device. If you use **Export board**, the extension creates a JSON file with your
-board layout (columns, which column each thread id is in, card order, labels) in your browser and saves it through your
+board layout (columns, which column each thread id is in, card order, labels, card notes) in your browser and saves it through your
 browser's normal download. The file is never uploaded anywhere; **Import board** only reads a file you pick. You can delete it at any time by removing the extension or clearing its
 storage from `chrome://extensions`.
 

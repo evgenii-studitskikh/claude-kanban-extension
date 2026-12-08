@@ -184,6 +184,13 @@ button.primary {
   color: #fff; background: var(--label-color); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .card .title { padding-right: 20px; font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+.card .note {
+  color: var(--muted); font-size: 12.5px; font-style: italic; margin: 0 0 6px; cursor: text; word-break: break-word;
+}
+.card .note::before { content: '✎ '; font-style: normal; }
+.card .note:hover { color: var(--text); }
+.card .note-input { display: block; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 4px 6px; font-size: 12.5px; }
+.note-item { flex: none; width: 100%; }
 .card .meta { color: var(--muted); font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
 .card .snippet { color: var(--muted); font-size: 12.5px; margin-top: 6px;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

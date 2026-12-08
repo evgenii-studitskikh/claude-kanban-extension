@@ -1,5 +1,6 @@
 import { boardColumns, cleanTitle, COLUMN_COLORS, MAX_WIP_LIMIT } from './columns';
 import { boardLabels, cleanLabelName, MAX_LABELS } from './labels';
+import { cleanNote } from './notes';
 import {
   OPEN_COLUMN,
   RESOLVED_COLUMN,
@@ -19,7 +20,7 @@ export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
 const MAX_COLUMNS = 50;
 
 /**
- * The exported file. Only the layout and labels: no thread titles, messages, cached
+ * The exported file. Only the layout, labels and notes: no thread titles, messages, cached
  * metadata or learned resolve requests.
  */
 export interface BoardBackup {
@@ -36,6 +37,8 @@ export interface BoardBackup {
   labels?: LabelDef[];
   /** Label ids per thread id. */
   cardLabels?: Record<string, string[]>;
+  /** Private card notes per thread id. Missing in files made before notes existed. */
+  notes?: Record<string, string>;
 }
 
 export type ParseResult = { ok: true; backup: BoardBackup } | { ok: false; error: string };
@@ -74,6 +77,7 @@ export function exportBoard(projectId: string, board: ProjectBoard, now = new Da
     order,
     labels,
     cardLabels,
+    notes: { ...(board.notes ?? {}) },
   };
 }
 
@@ -167,6 +171,18 @@ export function parseBackup(text: string): ParseResult {
     }
   }
 
+  let notes: Record<string, string> | undefined;
+  if (raw.notes !== undefined) {
+    if (!isObject(raw.notes)) return fail('The card notes are broken.');
+    notes = {};
+    // Notes are optional extras: invalid ones are dropped instead of failing the import.
+    for (const [id, text] of Object.entries(raw.notes)) {
+      if (!id || id === '__proto__' || typeof text !== 'string') continue;
+      const note = cleanNote(text);
+      if (note) notes[id] = note;
+    }
+  }
+
   return {
     ok: true,
     backup: {
@@ -178,12 +194,13 @@ export function parseBackup(text: string): ParseResult {
       entries,
       order,
       ...(labels ? { labels, cardLabels } : {}),
+      ...(notes ? { notes } : {}),
     },
   };
 }
 
 /**
- * Replace the board's layout (and labels, when the file has them) with the
+ * Replace the board's layout (and labels and notes, when the file has them) with the
  * backup. Thread metadata stays as is.
  * Cards for threads this board doesn't know are ignored; cards in unknown
  * columns land in Open; a thread resolved in Claude stays in Resolved.
@@ -229,6 +246,12 @@ export function applyBackup(board: ProjectBoard, backup: BoardBackup): { board: 
       if (isThread(id) && ids.length) cardLabels[id] = [...ids];
     }
     next.cardLabels = cardLabels;
+  }
+  // Files made before notes existed keep the board's current notes.
+  if (backup.notes) {
+    const notes: Record<string, string> = {};
+    for (const [id, text] of Object.entries(backup.notes)) if (isThread(id) && text) notes[id] = text;
+    next.notes = notes;
   }
   return { board: next, summary: { columns: columns.length, placed, ignored } };
 }

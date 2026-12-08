@@ -12,6 +12,7 @@ import {
   parseWipLimit,
   type ColumnAction,
 } from '../shared/columns';
+import { cardNote, MAX_NOTE_LENGTH } from '../shared/notes';
 import { boardLabels, cardLabelNames, cardLabels, cycleLabelColor, MAX_LABEL_NAME, MAX_LABELS, type LabelAction } from '../shared/labels';
 import { isTypingTarget, keyAction, moveTarget, nextFocus, type Direction } from '../shared/keyboard';
 import {
@@ -35,6 +36,8 @@ export interface BoardCallbacks {
   onSortColumn(columnId: ColumnId, by: ColumnSort): void;
   /** Create, rename, recolor or delete a label, or toggle it on a card. */
   onLabelAction(action: LabelAction): void;
+  /** Set a card's private note; empty text removes it. */
+  onNote(threadId: string, text: string): void;
   onOpen(threadId: string, newTab: boolean): void;
   onRefresh(): void;
   /** Change the "Hide resolved older than…" setting (undefined = off). */
@@ -295,6 +298,9 @@ export class BoardView {
     } else if (id && action.type === 'move') {
       e.preventDefault();
       this.moveWithKeyboard(id, action.dir);
+    } else if (card && id && action.type === 'note') {
+      e.preventDefault();
+      this.editNote(id, card);
     } else if (id && action.type === 'open') {
       e.preventDefault();
       const t = this.last?.threads[id];
@@ -419,6 +425,7 @@ export class BoardView {
           revealOld: this.revealOld,
           now,
           labelsOf: (id) => cardLabelNames(board, id),
+          noteOf: (id) => cardNote(board, id),
         });
         const { shown, filtering } = v;
         const collapsed = isCollapsed(def);
@@ -735,8 +742,8 @@ export class BoardView {
     menuBtn.type = 'button';
     menuBtn.className = 'card-menu-btn';
     menuBtn.textContent = '⋯';
-    menuBtn.title = 'Labels (or right-click the card)';
-    menuBtn.setAttribute('aria-label', `Labels: ${t.title}`);
+    menuBtn.title = 'Labels and note (or right-click the card)';
+    menuBtn.setAttribute('aria-label', `Labels and note: ${t.title}`);
     menuBtn.setAttribute('aria-haspopup', 'menu');
     menuBtn.setAttribute('aria-expanded', 'false');
     menuBtn.draggable = false;
@@ -766,6 +773,8 @@ export class BoardView {
     card.append(menuBtn, title);
     const pills = this.renderLabelPills(t.id);
     if (pills) card.append(pills);
+    const note = this.renderNote(t.id, card);
+    if (note) card.append(note);
     card.append(meta);
     const snippet = t.lastMessage ?? t.snippet;
     if (snippet) {
@@ -799,6 +808,66 @@ export class BoardView {
     return card;
   }
 
+  /* -------------------------------- notes -------------------------------- */
+
+  /** The card's private note line, or null when it has none. Click to edit. */
+  private renderNote(threadId: string, card: HTMLElement): HTMLElement | null {
+    const text = this.last ? cardNote(this.last, threadId) : '';
+    if (!text) return null;
+    const note = document.createElement('div');
+    note.className = 'note';
+    note.textContent = text;
+    note.title = 'Private note (only on this device). Click or press N to edit';
+    note.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.editNote(threadId, card);
+    });
+    return note;
+  }
+
+  /**
+   * Show a note input on the card, in place of its note line. Enter or blur
+   * saves, Esc cancels, saving empty text removes the note.
+   */
+  private editNote(threadId: string, card: HTMLElement): void {
+    const value = this.last ? cardNote(this.last, threadId) : '';
+    const input = document.createElement('input');
+    input.className = 'col-input note-input';
+    input.value = value;
+    input.placeholder = 'Private note, e.g. check on staging';
+    input.maxLength = MAX_NOTE_LENGTH;
+    input.setAttribute('aria-label', 'Card note');
+    const old = card.querySelector<HTMLElement>(':scope > .note');
+    // Keep clicks, drags and typing inside the input away from the card and the board.
+    for (const type of ['click', 'dblclick', 'contextmenu', 'auxclick', 'mousedown']) input.addEventListener(type, (e) => e.stopPropagation());
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      if (this.editing === cancel) this.editing = null;
+      card.draggable = true;
+      if (old) input.replaceWith(old);
+      else input.remove();
+      const changed = save && input.value.trim() !== value;
+      if (changed) this.cb.onNote(threadId, input.value);
+      else if (this.renderSkipped && !this.editing) this.rerender();
+      if (!this.editing) this.focusCard(threadId);
+    };
+    const cancel = () => finish(false);
+    this.startEditing(cancel);
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      else if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+    card.draggable = false; // text selection in the input must not start a drag
+    if (old) old.replaceWith(input);
+    else card.querySelector(':scope > .meta')?.before(input);
+    input.focus();
+    input.select();
+  }
+
   /* ------------------------------- labels ------------------------------- */
 
   private renderLabelPills(threadId: string): HTMLElement | null {
@@ -830,7 +899,7 @@ export class BoardView {
     const menu = document.createElement('div');
     menu.className = 'col-menu card-menu';
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Card labels');
+    menu.setAttribute('aria-label', 'Card labels and note');
     // Keep clicks and drags inside the menu away from the card.
     for (const type of ['click', 'dblclick', 'contextmenu', 'auxclick']) menu.addEventListener(type, (e) => e.stopPropagation());
     menu.addEventListener('keydown', (e) => {
@@ -912,7 +981,21 @@ export class BoardView {
       );
     };
     fill();
-    menu.append(rows, input);
+    const hasNote = !!(this.last && cardNote(this.last, threadId));
+    const noteBtn = document.createElement('button');
+    noteBtn.type = 'button';
+    noteBtn.className = 'label-toggle note-item';
+    noteBtn.setAttribute('role', 'menuitem');
+    noteBtn.textContent = hasNote ? 'Edit note…' : 'Add note…';
+    noteBtn.title = 'A private note shown on the card (N)';
+    noteBtn.addEventListener('click', () => {
+      this.stopEditing();
+      const el = this.columnsEl.querySelector<HTMLElement>(`.card[data-id="${CSS_escape(threadId)}"]`);
+      if (el) this.editNote(threadId, el);
+    });
+    const sep = document.createElement('div');
+    sep.className = 'menu-sep';
+    menu.append(noteBtn, sep, rows, input);
     const onOutside = (e: MouseEvent) => {
       if (!e.composedPath().includes(menu) && !e.composedPath().includes(anchor)) this.stopEditing();
     };
