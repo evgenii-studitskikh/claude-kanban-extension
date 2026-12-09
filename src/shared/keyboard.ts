@@ -20,7 +20,9 @@ export type KeyAction =
   | { type: 'open'; fullPage: boolean; newTab: boolean }
   | { type: 'search' }
   /** Edit the focused card's private note. */
-  | { type: 'note' };
+  | { type: 'note' }
+  /** Add the focused card to the selection, or take it out. */
+  | { type: 'select' };
 
 export interface KeyLike {
   key: string;
@@ -58,6 +60,7 @@ export function keyAction(e: KeyLike, onCard: boolean): KeyAction | null {
   if (e.key === '[') return { type: 'move', dir: 'left' };
   if (e.key === ']') return { type: 'move', dir: 'right' };
   if ((e.key === 'n' || e.key === 'N') && !e.shiftKey) return { type: 'note' };
+  if (e.key === ' ' && !e.shiftKey) return { type: 'select' };
   return null;
 }
 
@@ -123,6 +126,26 @@ export function moveTarget(
   while (target >= 0 && target < grid.length && skip[target]) target += step;
   if (target < 0 || target >= grid.length) return null;
   return { col: target, index: Math.min(row, grid[target].length) };
+}
+
+/**
+ * Where a multi-selection lands when moved with the keyboard on its focused
+ * card `id`: the other selected cards are taken out of the grid first, then
+ * the focused card's target is used for the whole block. `index` has the
+ * same meaning as in `moveTarget` (among the target column's cards without
+ * any moved card).
+ */
+export function selectionMoveTarget(
+  grid: CardGrid,
+  id: string,
+  selected: Iterable<string>,
+  dir: Direction,
+  skip: SkipColumns = [],
+): { col: number; index: number } | null {
+  const others = new Set(selected);
+  others.delete(id);
+  const rest = others.size ? grid.map((cards) => cards.filter((x) => !others.has(x))) : grid;
+  return moveTarget(rest, id, dir, skip);
 }
 
 /** True when the key press comes from a text field, so shortcuts must not fire. */

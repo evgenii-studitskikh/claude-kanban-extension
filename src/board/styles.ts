@@ -127,6 +127,13 @@ button.primary {
   background: var(--panel); border-bottom: 1px solid var(--border); font-size: 13px;
 }
 .confirm-bar[hidden] { display: none; }
+.selection-bar {
+  display: flex; align-items: center; gap: 10px; padding: 6px 20px;
+  background: var(--panel); border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.selection-bar[hidden] { display: none; }
+.selection-count { font-weight: 600; }
+.selection-move { font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: inherit; }
 .confirm-text { flex: 1; min-width: 0; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
 .swatch {
@@ -157,6 +164,7 @@ button.primary {
 .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
 .card.needs-input { border-left: 4px solid var(--accent); padding-left: 9px; background: var(--attention-bg); }
 .card.dragging { opacity: .4; }
+.card.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card.pending { opacity: .6; }
 .card { position: relative; }
 .card-menu-btn {

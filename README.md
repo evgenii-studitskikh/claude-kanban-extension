@@ -23,7 +23,7 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
 * On a project page a **▦ Kanban** button appears in the bottom-right corner (or press `Alt+K`). `Esc` closes the board.
 * Clicking a card opens the thread's chat in a popup over the board, so you can keep talking to Claude without
   leaving the board. `Esc`, **Close** or a click outside closes it; **Open full page** opens the thread in the tab.
-  Shift+click opens the thread in the same tab, Ctrl/Cmd+click in a new tab.
+  Shift+click opens the thread in the same tab, a middle click (or `Ctrl/Cmd+Enter` on a focused card) in a new tab.
 * The search box in the header filters cards by title, first message, last message and card note (every word must match).
   The **Working**, **Needs input**, **Failed** and **Idle** chips show only threads with that native status; pick
   several to combine them. Column counters show `shown / total` while a filter is on, and `Esc` in the search box
@@ -42,6 +42,13 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
 * Threads waiting on you (native status **Needs input**) get an accent stripe and a highlighted status badge,
   and the **▦ Kanban** button shows how many there are, even while the board is closed.
 * Drag cards between and within columns; columns and order are saved per project.
+* **Select several cards**: Ctrl/Cmd+click a card (or press `Space` on a focused card) to add it to the selection or
+  take it out; selected cards get an outline and a bar shows **N selected · Move to… · Clear**. Dragging a selected
+  card moves all selected cards to the drop position as one block, keeping their order (they may come from different
+  columns). **Move to…** puts them at the top of the chosen column. Keyboard moves (`Alt+arrows`, `[`/`]`) on a
+  selected card move the whole selection and keep it selected, so you can press them again. `Esc` clears the
+  selection (a second `Esc` closes the board). Cards hidden by a filter or a collapsed column leave the selection.
+  Moving cards into or out of **Resolved** syncs each thread with Claude, like a single move.
 * Keyboard: with the board open, the arrow keys move focus between cards (Up/Down within a column, Left/Right
   to the nearest card in the next non-empty column; the first press focuses the first card). `Enter` opens the
   focused card in the chat popup, `Shift+Enter` opens the full page, `Ctrl/Cmd+Enter` a new tab.
@@ -98,7 +105,7 @@ A new thread that is already working starts in **In progress** if that column st
 | `src/shared/claude-endpoints.ts` | **All** assumptions about claude.ai: URLs, id formats, JSON field names, DOM selectors, resolve-detection rules. Fix breakages here. |
 | `src/page/hook.ts` | Runs in the page's JS world: wraps `fetch`/`XHR`, forwards JSON containing threads and resolve-like requests, and replays requests. |
 | `src/shared/extract.ts` | Heuristics that find thread-like objects in any JSON; learning the resolve template. |
-| `src/shared/board-state.ts` | Card placement and card-order logic (unit tested). |
+| `src/shared/board-state.ts` | Card placement, card-order and multi-card move logic (unit tested). |
 | `src/shared/columns.ts` | Custom columns: add, rename, recolor, reorder, delete, collapse, WIP limits (unit tested). |
 | `src/shared/labels.ts` | Card labels: create, rename, recolor, delete, assign, `#label` search matching (unit tested). |
 | `src/shared/notes.ts` | Private card notes: cleaning, length limit, set/clear (unit tested). |
