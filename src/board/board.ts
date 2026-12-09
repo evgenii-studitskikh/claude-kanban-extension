@@ -1,4 +1,4 @@
-import { columnCards, type ColumnSort } from '../shared/board-state';
+import { columnCards, inBoardOrder, type ColumnSort } from '../shared/board-state';
 import { columnView, countNeedsInput, emptyFilter, fullDropIndex, hideOldDays, needsInput, STATUS_FILTERS } from '../shared/filter';
 import {
   boardColumns,
@@ -14,7 +14,7 @@ import {
 } from '../shared/columns';
 import { cardNote, MAX_NOTE_LENGTH } from '../shared/notes';
 import { boardLabels, cardLabelNames, cardLabels, cycleLabelColor, MAX_LABEL_NAME, MAX_LABELS, type LabelAction } from '../shared/labels';
-import { isTypingTarget, keyAction, moveTarget, nextFocus, type Direction } from '../shared/keyboard';
+import { isTypingTarget, keyAction, moveTarget, nextFocus, selectionMoveTarget, type Direction } from '../shared/keyboard';
 import {
   HIDE_OLD_CHOICES,
   OPEN_COLUMN,
@@ -30,6 +30,8 @@ import { CSS } from './styles';
 
 export interface BoardCallbacks {
   onMove(threadId: string, to: ColumnId, index: number): void;
+  /** Move several selected cards as one block (they keep their order). */
+  onMoveCards(threadIds: string[], to: ColumnId, index: number): void;
   /** Add, rename, recolor, reorder or delete a column. */
   onColumnAction(action: ColumnAction): void;
   /** One-off sort of a column's cards, saved as its manual order. */
@@ -69,6 +71,11 @@ export class BoardView {
   private fileInput: HTMLInputElement;
   private boardMenuBtn: HTMLButtonElement;
   private dragId: string | null = null;
+  /** Every card being dragged: the selection when a selected card is dragged, else just dragId. */
+  private dragIds: string[] = [];
+  /** Cards picked with Ctrl/Cmd+click or Space, moved together. */
+  private selected = new Set<string>();
+  private selectionEl: HTMLElement;
   private pendingIds = new Set<string>();
   private last: ProjectBoard | null = null;
   private peek: ThreadPeek;
@@ -113,6 +120,11 @@ export class BoardView {
             <button class="primary" data-act="confirm-yes" type="button"></button>
             <button class="ghost" data-act="confirm-no" type="button">Cancel</button>
           </div>
+          <div class="selection-bar" role="toolbar" aria-label="Selected cards" hidden>
+            <span class="selection-count"></span>
+            <select class="selection-move" aria-label="Move selected cards to"></select>
+            <button class="ghost" data-act="selection-clear" type="button" title="Esc">Clear</button>
+          </div>
           <input class="file-input" type="file" accept=".json,application/json" hidden />
           <div class="columns"></div>
         </div>
@@ -129,6 +141,8 @@ export class BoardView {
     this.chipsEl = $('.chips');
     this.confirmEl = $('.confirm-bar');
     this.fileInput = $('.file-input');
+    this.selectionEl = $('.selection-bar');
+    this.buildSelectionBar();
     this.boardMenuBtn = $('[data-act="board-menu"]');
     this.buildBoardMenu();
     this.buildFilterUi();
@@ -144,6 +158,7 @@ export class BoardView {
       if (e.key === 'Escape' && this.confirmCancel) this.confirmCancel();
       else if (e.key === 'Escape' && this.editing) this.stopEditing();
       else if (e.key === 'Escape' && this.peek.isOpen) this.peek.close();
+      else if (e.key === 'Escape' && this.isOpen && this.clearSelectionOnEscape(e)) return;
       else if (e.key === 'Escape' && this.isOpen && this.clearSearchOnEscape(e)) return;
       else if (e.key === 'Escape' && this.isOpen) this.close();
       if (e.altKey && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK') && !this.launcher.hidden) {
@@ -298,6 +313,9 @@ export class BoardView {
     } else if (id && action.type === 'move') {
       e.preventDefault();
       this.moveWithKeyboard(id, action.dir);
+    } else if (id && action.type === 'select') {
+      e.preventDefault();
+      this.toggleSelected(id);
     } else if (card && id && action.type === 'note') {
       e.preventDefault();
       this.editNote(id, card);
@@ -312,6 +330,17 @@ export class BoardView {
 
   /** Same code path as a drop, so moving into Resolved still syncs. */
   private moveWithKeyboard(id: string, dir: Direction): void {
+    if (this.selected.has(id) && this.selected.size > 1) {
+      const to = selectionMoveTarget(this.grid.visible, id, this.selected, dir, this.grid.skip);
+      if (!to) return;
+      const ids = inBoardOrder(this.grid.visible, this.selected);
+      const index = fullDropIndex(this.grid.full[to.col], this.grid.visible[to.col], to.index, ids);
+      this.focusAfterRender = id;
+      this.cb.onMoveCards(ids, this.grid.ids[to.col], index);
+      this.focusAfterRender = null;
+      this.focusCard(id);
+      return;
+    }
     const to = moveTarget(this.grid.visible, id, dir, this.grid.skip);
     if (!to) return;
     const index = fullDropIndex(this.grid.full[to.col], this.grid.visible[to.col], to.index, id);
@@ -338,6 +367,61 @@ export class BoardView {
     return true;
   }
 
+  /* ------------------------------ selection ----------------------------- */
+
+  private buildSelectionBar(): void {
+    const move = this.selectionEl.querySelector<HTMLSelectElement>('.selection-move')!;
+    move.addEventListener('change', () => {
+      const to = move.value;
+      move.value = '';
+      if (!to || !this.selected.size) return;
+      const ids = inBoardOrder(this.grid.visible, this.selected);
+      this.clearSelection(false);
+      this.cb.onMoveCards(ids, to, 0);
+    });
+    this.selectionEl
+      .querySelector('[data-act="selection-clear"]')!
+      .addEventListener('click', () => this.clearSelection());
+  }
+
+  private toggleSelected(id: string): void {
+    this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id);
+    const card = this.columnsEl.querySelector<HTMLElement>(`.card[data-id="${CSS_escape(id)}"]`);
+    card?.classList.toggle('selected', this.selected.has(id));
+    card?.setAttribute('aria-selected', String(this.selected.has(id)));
+    this.updateSelectionBar();
+  }
+
+  /** Forget the selection; re-render the cards unless a render follows anyway. */
+  private clearSelection(rerender = true): void {
+    if (!this.selected.size) return;
+    this.selected.clear();
+    this.updateSelectionBar();
+    if (rerender) this.rerender();
+  }
+
+  /** Esc with a selection clears it instead of closing the board. */
+  private clearSelectionOnEscape(e: KeyboardEvent): boolean {
+    if (!this.selected.size || isTypingTarget(e.composedPath()[0])) return false;
+    e.preventDefault();
+    this.clearSelection();
+    return true;
+  }
+
+  private updateSelectionBar(): void {
+    const n = this.selected.size;
+    this.selectionEl.hidden = n === 0;
+    if (!n) return;
+    this.selectionEl.querySelector('.selection-count')!.textContent = `${n} selected`;
+    const move = this.selectionEl.querySelector<HTMLSelectElement>('.selection-move')!;
+    const cols = this.last ? boardColumns(this.last) : [];
+    move.replaceChildren(
+      new Option('Move to…', ''),
+      ...cols.map((c) => new Option(c.title, c.id)),
+    );
+    move.value = '';
+  }
+
   private rerender(): void {
     if (this.last) this.render(this.last);
   }
@@ -360,6 +444,8 @@ export class BoardView {
   resetPeek(): void {
     this.peek.reset();
     this.revealOld = false;
+    this.selected.clear();
+    this.updateSelectionBar();
   }
 
   /** Show a thread's chat in a popup over the board. */
@@ -440,6 +526,10 @@ export class BoardView {
       this.renderAddColumn(),
     );
     this.grid = grid;
+    // Cards that are no longer shown (filtered out, collapsed, gone) leave the selection.
+    const shownIds = new Set(grid.visible.flat());
+    for (const id of this.selected) if (!shownIds.has(id)) this.selected.delete(id);
+    this.updateSelectionBar();
     if (focusId) this.columnsEl.querySelector<HTMLElement>(`.card[data-id="${CSS_escape(focusId)}"]`)?.focus();
   }
 
@@ -730,7 +820,10 @@ export class BoardView {
   private renderCard(t: Thread): HTMLElement {
     const card = document.createElement('article');
     const waiting = needsInput(t);
-    card.className = 'card' + (waiting ? ' needs-input' : '') + (this.pendingIds.has(t.id) ? ' pending' : '');
+    const selected = this.selected.has(t.id);
+    card.className =
+      'card' + (waiting ? ' needs-input' : '') + (this.pendingIds.has(t.id) ? ' pending' : '') + (selected ? ' selected' : '');
+    card.setAttribute('aria-selected', String(selected));
     card.draggable = true;
     card.dataset.id = t.id;
     card.tabIndex = 0;
@@ -785,9 +878,10 @@ export class BoardView {
       card.append(s);
     }
 
-    // Click: chat in a popup. Shift+click: full page. Ctrl/Cmd+click: new tab.
+    // Click: chat in a popup. Shift+click: full page. Ctrl/Cmd+click: select.
+    // Middle click (or Ctrl/Cmd+Enter): new tab.
     const activate = (e: MouseEvent | KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey) this.cb.onOpen(t.id, true);
+      if (e.metaKey || e.ctrlKey) this.toggleSelected(t.id);
       else if (e.shiftKey) this.cb.onOpen(t.id, false);
       else this.openThread(t);
     };
@@ -795,13 +889,21 @@ export class BoardView {
     card.addEventListener('auxclick', (e) => e.button === 1 && this.cb.onOpen(t.id, true));
     card.addEventListener('dragstart', (e) => {
       this.dragId = t.id;
+      this.dragIds =
+        this.selected.has(t.id) && this.selected.size > 1 ? inBoardOrder(this.grid.visible, this.selected) : [t.id];
       card.classList.add('dragging');
+      if (this.dragIds.length > 1) {
+        for (const id of this.dragIds) {
+          this.columnsEl.querySelector(`.card[data-id="${CSS_escape(id)}"]`)?.classList.add('dragging');
+        }
+      }
       e.dataTransfer?.setData('text/plain', t.id);
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
     });
     card.addEventListener('dragend', () => {
-      card.classList.remove('dragging');
+      this.columnsEl.querySelectorAll('.card.dragging').forEach((c) => c.classList.remove('dragging'));
       this.dragId = null;
+      this.dragIds = [];
       this.clearDropUi();
       if (this.last) this.render(this.last);
     });
@@ -1070,12 +1172,17 @@ export class BoardView {
       e.preventDefault();
       const id = this.dragId;
       if (!id) return;
+      const moving = this.dragIds.length ? this.dragIds : [id];
       const { full, visible } = ids();
       // Hidden (filtered-out) cards keep their place in the column order.
-      const idx = toTop ? 0 : fullDropIndex(full, visible, this.indexAt(list, e.clientY), id);
+      const idx = toTop ? 0 : fullDropIndex(full, visible, this.indexAt(list, e.clientY), moving);
       this.dragId = null;
+      this.dragIds = [];
       this.clearDropUi();
-      this.cb.onMove(id, colId, idx);
+      if (moving.length > 1) {
+        this.clearSelection(false);
+        this.cb.onMoveCards(moving, colId, idx);
+      } else this.cb.onMove(id, colId, idx);
     });
   }
 

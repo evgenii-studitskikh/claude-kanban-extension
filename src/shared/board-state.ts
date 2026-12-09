@@ -74,6 +74,38 @@ export function moveCard(board: ProjectBoard, id: string, to: ColumnId, index: n
   return next;
 }
 
+/**
+ * Move several cards at once (a multi-selection) to one column.
+ * `ids` keep their relative order and land as one block at `index`, which is
+ * counted among the target column's cards without the moved ones (the same
+ * meaning a drop position has during drag and drop). Cards may come from
+ * different columns; unknown ids are ignored. Returns a new board, or the
+ * same one when nothing is moved.
+ */
+export function moveCards(board: ProjectBoard, ids: readonly string[], to: ColumnId, index: number): ProjectBoard {
+  const moving = [...new Set(ids)].filter((id) => board.threads[id]);
+  if (!moving.length) return board;
+  const set = new Set(moving);
+  const entries = { ...board.entries };
+  for (const id of moving) entries[id] = { ...board.entries[id], column: to };
+  const next: ProjectBoard = { ...board, entries, order: cloneOrder(board.order) };
+  for (const col of Object.keys(next.order)) next.order[col] = next.order[col].filter((x) => !set.has(x));
+  // Make sure the order list reflects what's currently shown before inserting.
+  const rest = columnCards(board, to).map((t) => t.id).filter((x) => !set.has(x));
+  const at = Math.max(0, Math.min(index, rest.length));
+  next.order[to] = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  return next;
+}
+
+/**
+ * Selected ids in board order: column by column, top to bottom, as given by
+ * `grid` (card ids per column in display order). Ids not in the grid are dropped.
+ */
+export function inBoardOrder(grid: readonly (readonly string[])[], ids: Iterable<string>): string[] {
+  const set = new Set(ids);
+  return grid.flat().filter((id) => set.has(id));
+}
+
 /** Milliseconds of an ISO date, or null when it is missing or invalid. */
 function dateMs(iso: string | undefined): number | null {
   if (!iso) return null;

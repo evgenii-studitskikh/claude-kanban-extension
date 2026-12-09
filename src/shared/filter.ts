@@ -65,11 +65,18 @@ export function matchesFilter(t: Thread, f: BoardFilter, labels: readonly string
 /**
  * Map a drop position among the visible (filtered) cards of a column to an
  * index in the full column list, so hidden cards keep their place.
- * `fullIds` and `visibleIds` are in display order; `dragId` is excluded from both.
+ * `fullIds` and `visibleIds` are in display order; the dragged card (or cards)
+ * are excluded from both.
  */
-export function fullDropIndex(fullIds: string[], visibleIds: string[], visibleIndex: number, dragId: string): number {
-  const full = fullIds.filter((id) => id !== dragId);
-  const visible = visibleIds.filter((id) => id !== dragId);
+export function fullDropIndex(
+  fullIds: string[],
+  visibleIds: string[],
+  visibleIndex: number,
+  dragId: string | readonly string[],
+): number {
+  const dragged = new Set(typeof dragId === 'string' ? [dragId] : dragId);
+  const full = fullIds.filter((id) => !dragged.has(id));
+  const visible = visibleIds.filter((id) => !dragged.has(id));
   if (visibleIndex < visible.length) {
     const i = full.indexOf(visible[visibleIndex]);
     if (i !== -1) return i;

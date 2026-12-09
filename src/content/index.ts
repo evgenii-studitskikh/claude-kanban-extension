@@ -10,6 +10,7 @@ import {
   lastMessageKey,
   mergeThreads,
   moveCard,
+  moveCards,
   pruneMissing,
   setLastMessage,
   sortColumn,
@@ -252,6 +253,23 @@ function onMove(id: string, to: ColumnId, index: number): void {
   }
 }
 
+/** A multi-selection was moved: one save, then sync each card that crossed Resolved. */
+function onMoveCards(ids: string[], to: ColumnId, index: number): void {
+  if (!board) return;
+  const before = board;
+  board = moveCards(board, ids, to, index);
+  if (board === before) return;
+  void persist();
+  render();
+  for (const id of ids) {
+    if (!before.threads[id]) continue;
+    const from = effectiveColumn(before, id);
+    if (from !== to && (to === RESOLVED_COLUMN || from === RESOLVED_COLUMN)) {
+      void syncResolve(id, to === RESOLVED_COLUMN);
+    }
+  }
+}
+
 function onSortColumn(col: ColumnId, by: ColumnSort): void {
   if (!board) return;
   const next = sortColumn(board, col, by);
@@ -467,6 +485,7 @@ async function main(): Promise<void> {
   }
   view = new BoardView({
     onMove,
+    onMoveCards,
     onColumnAction,
     onLabelAction,
     onNote,
