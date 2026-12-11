@@ -82,6 +82,10 @@ export interface CardEntry {
 export const HIDE_OLD_CHOICES = [7, 30] as const;
 export type HideOldDays = (typeof HIDE_OLD_CHOICES)[number];
 
+/** Choices of the "Mark stale after…" board setting. */
+export const STALE_CHOICES = [3, 7, 14] as const;
+export type StaleDays = (typeof STALE_CHOICES)[number];
+
 export interface ProjectBoard {
   /** Columns in display order; undefined = DEFAULT_COLUMNS (boards saved before custom columns). */
   columns?: ColumnDef[];
@@ -92,6 +96,8 @@ export interface ProjectBoard {
   threads: Record<string, Thread>;
   /** Hide Resolved cards whose last activity is older than this many days. undefined = off. */
   hideResolvedOlderThan?: HideOldDays;
+  /** Mark cards outside Resolved with no activity for this many days as stale. undefined = off. */
+  staleAfter?: StaleDays;
   /** Card labels of this project, in display order. undefined = none yet. */
   labels?: LabelDef[];
   /** Label ids per thread id. A thread without labels has no key. */

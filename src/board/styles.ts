@@ -163,6 +163,9 @@ button.primary {
 .card:focus { outline: none; }
 .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); }
 .card.needs-input { border-left: 4px solid var(--accent); padding-left: 9px; background: var(--attention-bg); }
+.card.stale { border-style: dashed; }
+.card.stale .title, .card.stale .snippet { color: var(--muted); }
+.badge-stale { white-space: nowrap; }
 .card.dragging { opacity: .4; }
 .card.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card.pending { opacity: .6; }

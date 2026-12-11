@@ -1,5 +1,6 @@
 import { boardColumns, cleanTitle, COLUMN_COLORS, MAX_WIP_LIMIT } from './columns';
 import { boardLabels, cleanLabelName, MAX_LABELS } from './labels';
+import { staleDays } from './filter';
 import { cleanNote } from './notes';
 import {
   OPEN_COLUMN,
@@ -39,6 +40,8 @@ export interface BoardBackup {
   cardLabels?: Record<string, string[]>;
   /** Private card notes per thread id. Missing in files made before notes existed. */
   notes?: Record<string, string>;
+  /** "Mark stale after" days, 0 = off. Missing in files made before the setting existed. */
+  staleAfter?: number;
 }
 
 export type ParseResult = { ok: true; backup: BoardBackup } | { ok: false; error: string };
@@ -78,6 +81,7 @@ export function exportBoard(projectId: string, board: ProjectBoard, now = new Da
     labels,
     cardLabels,
     notes: { ...(board.notes ?? {}) },
+    staleAfter: staleDays(board.staleAfter) ?? 0,
   };
 }
 
@@ -183,6 +187,9 @@ export function parseBackup(text: string): ParseResult {
     }
   }
 
+  // An unknown value turns the setting off instead of failing the import.
+  const staleAfter = raw.staleAfter === undefined ? undefined : staleDays(raw.staleAfter) ?? 0;
+
   return {
     ok: true,
     backup: {
@@ -195,6 +202,7 @@ export function parseBackup(text: string): ParseResult {
       order,
       ...(labels ? { labels, cardLabels } : {}),
       ...(notes ? { notes } : {}),
+      ...(staleAfter !== undefined ? { staleAfter } : {}),
     },
   };
 }
@@ -252,6 +260,12 @@ export function applyBackup(board: ProjectBoard, backup: BoardBackup): { board: 
     const notes: Record<string, string> = {};
     for (const [id, text] of Object.entries(backup.notes)) if (isThread(id) && text) notes[id] = text;
     next.notes = notes;
+  }
+  // Files made before the stale setting existed keep the board's current setting.
+  if (backup.staleAfter !== undefined) {
+    const days = staleDays(backup.staleAfter);
+    if (days) next.staleAfter = days;
+    else delete next.staleAfter;
   }
   return { board: next, summary: { columns: columns.length, placed, ignored } };
 }

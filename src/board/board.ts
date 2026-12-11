@@ -1,5 +1,16 @@
 import { columnCards, inBoardOrder, type ColumnSort } from '../shared/board-state';
-import { columnView, countNeedsInput, emptyFilter, fullDropIndex, hideOldDays, needsInput, STATUS_FILTERS } from '../shared/filter';
+import {
+  columnView,
+  countNeedsInput,
+  daysSince,
+  emptyFilter,
+  fullDropIndex,
+  hideOldDays,
+  isStale,
+  needsInput,
+  staleDays,
+  STATUS_FILTERS,
+} from '../shared/filter';
 import {
   boardColumns,
   COLUMN_COLORS,
@@ -19,10 +30,12 @@ import {
   HIDE_OLD_CHOICES,
   OPEN_COLUMN,
   RESOLVED_COLUMN,
+  STALE_CHOICES,
   type ColumnDef,
   type ColumnId,
   type HideOldDays,
   type ProjectBoard,
+  type StaleDays,
   type Thread,
 } from '../shared/types';
 import { ThreadPeek } from './peek';
@@ -44,6 +57,8 @@ export interface BoardCallbacks {
   onRefresh(): void;
   /** Change the "Hide resolved older than…" setting (undefined = off). */
   onHideOld(days: HideOldDays | undefined): void;
+  /** Change the "Mark stale after…" setting (undefined = off). */
+  onStaleAfter(days: StaleDays | undefined): void;
   /** Download the project's layout as a JSON file. */
   onExport(): void;
   /** The user picked a backup file to import (not applied yet). */
@@ -82,6 +97,12 @@ export class BoardView {
   private filter = emptyFilter();
   private searchEl: HTMLInputElement;
   private chipsEl: HTMLElement;
+  private staleChip!: HTMLButtonElement;
+  /** Stale card ids from the last render (see `isStale`). */
+  private staleIds = new Set<string>();
+  /** The "Mark stale after" setting from the last render. */
+  private staleAfter: StaleDays | undefined;
+  private renderNow = Date.now();
   /** A column menu or title input is open: don't rebuild the columns under it. */
   private editing: (() => void) | null = null;
   /** A render was skipped while editing; catch up when editing ends. */
@@ -245,13 +266,36 @@ export class BoardView {
         b.setAttribute('aria-checked', String(current === days));
         return b;
       };
-      const sep = document.createElement('div');
-      sep.className = 'menu-sep';
+      const currentStale = this.last ? staleDays(this.last.staleAfter) : undefined;
+      const staleLabel = document.createElement('div');
+      staleLabel.className = 'menu-label';
+      staleLabel.textContent = 'Mark stale after';
+      const staleChoice = (days: StaleDays | undefined) => {
+        const b = item(
+          (currentStale === days ? '✓ ' : '\u2003') + (days ? `${days} days` : 'Off'),
+          days
+            ? `Mute cards outside ${resolvedTitle} with no activity for ${days} days`
+            : 'Never mark cards as stale',
+          () => this.cb.onStaleAfter(days),
+        );
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', String(currentStale === days));
+        return b;
+      };
+      const sep = () => {
+        const d = document.createElement('div');
+        d.className = 'menu-sep';
+        return d;
+      };
       menu.append(
         label,
         choice(undefined),
         ...HIDE_OLD_CHOICES.map((d) => choice(d)),
-        sep,
+        sep(),
+        staleLabel,
+        staleChoice(undefined),
+        ...STALE_CHOICES.map((d) => staleChoice(d)),
+        sep(),
         item('Export board', 'Download columns and card placement as a JSON file', () => this.cb.onExport()),
         item('Import board…', 'Replace this board\'s layout with an exported file', () => this.fileInput.click()),
       );
@@ -290,6 +334,31 @@ export class BoardView {
         this.rerender();
       });
       this.chipsEl.append(chip);
+    }
+    const stale = document.createElement('button');
+    stale.className = 'chip chip-stale';
+    stale.type = 'button';
+    stale.dataset.state = 'stale';
+    stale.textContent = 'Stale';
+    stale.title = 'Show only cards with no recent activity';
+    stale.setAttribute('aria-pressed', 'false');
+    stale.hidden = true; // shown once "Mark stale after" is on
+    stale.addEventListener('click', () => {
+      this.filter.stale = !this.filter.stale;
+      stale.setAttribute('aria-pressed', String(this.filter.stale));
+      this.rerender();
+    });
+    this.staleChip = stale;
+    this.chipsEl.append(stale);
+  }
+
+  /** Show the Stale chip only while the setting is on; turning it off clears the chip. */
+  private syncStaleChip(days: StaleDays | undefined): void {
+    this.staleChip.hidden = !days;
+    this.staleChip.title = days ? `Show only cards with no activity for more than ${days} days` : '';
+    if (!days && this.filter.stale) {
+      this.filter.stale = false;
+      this.staleChip.setAttribute('aria-pressed', 'false');
     }
   }
 
@@ -501,6 +570,16 @@ export class BoardView {
     const cols = boardColumns(board);
     const hideOld = hideOldDays(board.hideResolvedOlderThan);
     const now = Date.now();
+    const staleAfter = staleDays(board.staleAfter);
+    this.syncStaleChip(staleAfter);
+    this.staleAfter = staleAfter;
+    this.renderNow = now;
+    this.staleIds = new Set();
+    if (staleAfter) {
+      for (const [id, t] of Object.entries(board.threads)) {
+        if (t && isStale(t, board.entries[id]?.column, staleAfter, now)) this.staleIds.add(id);
+      }
+    }
     const grid: typeof this.grid = { ids: [], visible: [], full: [], skip: [] };
     this.columnsEl.style.gridTemplateColumns = gridTemplate(cols);
     this.columnsEl.replaceChildren(
@@ -512,6 +591,7 @@ export class BoardView {
           now,
           labelsOf: (id) => cardLabelNames(board, id),
           noteOf: (id) => cardNote(board, id),
+          staleOf: (id) => this.staleIds.has(id),
         });
         const { shown, filtering } = v;
         const collapsed = isCollapsed(def);
@@ -821,8 +901,13 @@ export class BoardView {
     const card = document.createElement('article');
     const waiting = needsInput(t);
     const selected = this.selected.has(t.id);
+    const stale = this.staleIds.has(t.id);
     card.className =
-      'card' + (waiting ? ' needs-input' : '') + (this.pendingIds.has(t.id) ? ' pending' : '') + (selected ? ' selected' : '');
+      'card' +
+      (waiting ? ' needs-input' : '') +
+      (stale ? ' stale' : '') +
+      (this.pendingIds.has(t.id) ? ' pending' : '') +
+      (selected ? ' selected' : '');
     card.setAttribute('aria-selected', String(selected));
     card.draggable = true;
     card.dataset.id = t.id;
@@ -855,6 +940,15 @@ export class BoardView {
       d.textContent = formatDate(t.updatedAt);
       d.title = new Date(t.updatedAt).toLocaleString('en-US');
       meta.append(d);
+    }
+    if (stale) {
+      const days = Math.max(daysSince(t, this.renderNow), this.staleAfter ?? 0);
+      const b = document.createElement('span');
+      b.className = 'badge badge-stale';
+      b.textContent = `🕒 ${days}d`;
+      b.title = `No activity for ${days} days`;
+      b.setAttribute('aria-label', b.title);
+      meta.append(b);
     }
     if (t.state) {
       const b = document.createElement('span');
