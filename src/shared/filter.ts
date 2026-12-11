@@ -1,5 +1,5 @@
 import { LABEL_SEARCH_PREFIX, matchesLabelTerm } from './labels';
-import { HIDE_OLD_CHOICES, type HideOldDays, type Thread } from './types';
+import { HIDE_OLD_CHOICES, RESOLVED_COLUMN, STALE_CHOICES, type ColumnId, type HideOldDays, type StaleDays, type Thread } from './types';
 
 /** Quick status filters shown in the board header, keyed by native section status. */
 export const STATUS_FILTERS: { id: string; label: string }[] = [
@@ -17,14 +17,16 @@ export interface BoardFilter {
   query: string;
   /** Native statuses to show; empty = all. */
   states: Set<string>;
+  /** Show only stale cards (see `isStale`). */
+  stale?: boolean;
 }
 
 export function emptyFilter(): BoardFilter {
-  return { query: '', states: new Set() };
+  return { query: '', states: new Set(), stale: false };
 }
 
 export function isFilterActive(f: BoardFilter): boolean {
-  return f.query.trim() !== '' || f.states.size > 0;
+  return f.query.trim() !== '' || f.states.size > 0 || f.stale === true;
 }
 
 /** Native status of a thread, normalised (e.g. "Needs input" → "needs_input"). */
@@ -47,8 +49,12 @@ export function countNeedsInput(threads: Iterable<Pick<Thread, 'state' | 'resolv
   return n;
 }
 
-/** `labels` are the names of the card's labels (for `#label` terms); `note` is its private note. */
-export function matchesFilter(t: Thread, f: BoardFilter, labels: readonly string[] = [], note = ''): boolean {
+/**
+ * `labels` are the names of the card's labels (for `#label` terms); `note` is its private note;
+ * `stale` tells whether the card is stale (for the Stale chip).
+ */
+export function matchesFilter(t: Thread, f: BoardFilter, labels: readonly string[] = [], note = '', stale = false): boolean {
+  if (f.stale && !stale) return false;
   if (f.states.size && !f.states.has(normalizeState(t.state))) return false;
   const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
@@ -105,6 +111,34 @@ export function isOlderThan(t: Pick<Thread, 'updatedAt'>, days: number | undefin
   return now - ms > days * DAY_MS;
 }
 
+/** Normalise a stored "mark stale after" value: anything but a known choice is off. */
+export function staleDays(value: unknown): StaleDays | undefined {
+  return STALE_CHOICES.find((d) => d === value);
+}
+
+/**
+ * True when a card in `column` has gone quiet: no activity for more than `days`
+ * days. Cards in Resolved (or resolved in Claude), threads Claude is working on
+ * and cards without a valid date are never stale.
+ */
+export function isStale(
+  t: Pick<Thread, 'updatedAt' | 'state' | 'resolved'>,
+  column: ColumnId | undefined,
+  days: number | undefined,
+  now: number,
+): boolean {
+  if (column === RESOLVED_COLUMN || t.resolved === true) return false;
+  if (normalizeState(t.state) === 'working') return false;
+  return isOlderThan(t, days, now);
+}
+
+/** Whole days since the card's last activity (0 when unknown or in the future). */
+export function daysSince(t: Pick<Thread, 'updatedAt'>, now: number): number {
+  const ms = t.updatedAt ? Date.parse(t.updatedAt) : NaN;
+  if (Number.isNaN(ms) || ms > now) return 0;
+  return Math.floor((now - ms) / DAY_MS);
+}
+
 export interface ColumnView {
   /** Cards to render, in display order. */
   shown: Thread[];
@@ -121,10 +155,19 @@ export interface ColumnView {
 export function columnView(
   all: Thread[],
   f: BoardFilter,
-  opts: { hideOlderThan?: number; revealOld?: boolean; now: number; labelsOf?: (threadId: string) => string[]; noteOf?: (threadId: string) => string },
+  opts: {
+    hideOlderThan?: number;
+    revealOld?: boolean;
+    now: number;
+    labelsOf?: (threadId: string) => string[];
+    noteOf?: (threadId: string) => string;
+    staleOf?: (threadId: string) => boolean;
+  },
 ): ColumnView {
   const active = isFilterActive(f);
-  const matching = active ? all.filter((t) => matchesFilter(t, f, opts.labelsOf?.(t.id), opts.noteOf?.(t.id))) : all;
+  const matching = active
+    ? all.filter((t) => matchesFilter(t, f, opts.labelsOf?.(t.id), opts.noteOf?.(t.id), opts.staleOf?.(t.id) ?? false))
+    : all;
   if (!opts.hideOlderThan) return { shown: matching, old: 0, filtering: active };
   const recent = matching.filter((t) => !isOlderThan(t, opts.hideOlderThan, opts.now));
   const old = matching.length - recent.length;

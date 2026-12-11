@@ -74,7 +74,12 @@ Chrome → `chrome://extensions` → enable **Developer mode** → **Load unpack
   long. The column footer shows `N older hidden · Show` to reveal them until you switch project, and the counter
   reads `shown / total` like a filter. Cards without a known date stay visible. Nothing is deleted or sent to
   claude.ai; the setting is saved per project.
-* **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits, collapsed state),
+* **Board ▾ → Mark stale after** (Off, 3 days, 7 days, 14 days) mutes cards outside **Resolved** with no activity
+  for that long: they get a dashed border, muted text and a `🕒 Nd` badge ("No activity for N days"). A **Stale** chip
+  next to the status chips (shown while the setting is on) shows only stale cards and combines with search and the
+  other chips. Threads Claude is working on and cards without a known date are never stale. The setting is saved per
+  project and included in export/import; nothing is sent to claude.ai.
+* **Board ▾ → Export board** downloads the project's layout as a JSON file: columns (names, colors, WIP limits, collapsed state), the "Mark stale after" setting,
   which column each thread is in, the card order, the project's labels with their cards and card notes. Thread titles, messages and learned resolve requests are not
   included. **Board ▾ → Import board…** reads such a file and, after you confirm in the bar under the header,
   replaces this project's layout (and labels and notes, if the file has them) with it. Cards for threads that are not in this project are skipped, cards in

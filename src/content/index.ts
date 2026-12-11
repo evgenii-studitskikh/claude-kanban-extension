@@ -37,7 +37,7 @@ import {
 import { applyColumnAction, effectiveColumn, type ColumnAction } from '../shared/columns';
 import { applyLabelAction, MAX_LABELS, type LabelAction } from '../shared/labels';
 import { setCardNote } from '../shared/notes';
-import { RESOLVED_COLUMN, type ColumnId, type HideOldDays, type ProjectBoard, type RequestTemplate, type ResolveTemplates, type Thread } from '../shared/types';
+import { RESOLVED_COLUMN, type ColumnId, type HideOldDays, type ProjectBoard, type StaleDays, type RequestTemplate, type ResolveTemplates, type Thread } from '../shared/types';
 import { onPageMessage, replay } from './bridge';
 import { findThreadLink, scanDom } from './dom-source';
 import { applyBackup, backupFileName, exportBoard, parseBackup, serializeBackup } from '../shared/backup';
@@ -290,6 +290,14 @@ function onHideOld(days: HideOldDays | undefined): void {
   render();
 }
 
+function onStaleAfter(days: StaleDays | undefined): void {
+  if (!board || board.staleAfter === days) return;
+  const { staleAfter: _old, ...rest } = board;
+  board = days ? { ...rest, staleAfter: days } : rest;
+  void persist();
+  render();
+}
+
 function onColumnAction(action: ColumnAction): void {
   if (!board) return;
   const next = applyColumnAction(board, action);
@@ -491,6 +499,7 @@ async function main(): Promise<void> {
     onNote,
     onSortColumn,
     onHideOld,
+    onStaleAfter,
     onOpen,
     onRefresh: () => void refresh(),
     onExport,
